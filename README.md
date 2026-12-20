@@ -1,110 +1,184 @@
-# multi-zt-client
+# Multi ZT Client
 
-Desktop client for people who work in several Cloudflare Zero Trust organizations at the same time.
+**Stay connected to several Cloudflare Zero Trust organizations at the same time, from one Mac.**
 
-**Status:** first working version for macOS 15 and later on Apple Silicon. You can add, edit and
-remove Organizations and Connections, import a [Profile](docs/profile-format.md), sign in and out,
-and switch Connections on and off from the window or the menu bar. Not built yet: the Automatic
-Proxy ([ADR 0003](docs/adr/0003-proxy-auto-config.md)), local ports for databases, and opening
-Services. Until then, point a client at a Connection's local SOCKS5 proxy yourself.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+  <img alt="Overview window: three organizations, two of them connected at the same time" src="docs/images/overview-light.png" width="780">
+</picture>
 
-## Idea
+> **Status: in development, macOS only.** There is no installer yet. You can build it from source, see [Run from source](#run-from-source).
 
-One `cloudflared access tcp` process per Connection, each on its own loopback port. On the server side, each
-Connection is one hostname behind Cloudflare Access whose tunnel ingress is `socks-proxy`, so the local port
-is a SOCKS5 proxy into that part of the organization's private network.
+## Why this exists
 
-```text
-Desktop UI (Tauri 2 + React)
- ├─ cloudflared access tcp -> 127.0.0.1:41001 (SOCKS5) -> organization A, Nonprod
- ├─ cloudflared access tcp -> 127.0.0.1:41002 (SOCKS5) -> organization A, Prod
- └─ cloudflared access tcp -> 127.0.0.1:41003 (SOCKS5) -> organization B, Nonprod
+If you work for more than one organization, as a consultant, a contractor, a managed service provider or an
+engineer with two employers, each one has its own Zero Trust organization, its own login and its own private network.
+
+The official Cloudflare One Client can switch between organizations, but it is connected to one at a time. So a normal day looks like this:
+
+- You compare a dashboard at Acme with a database at Globex. Switch. Wait. Switch back.
+- The connection you left open in the other organization drops when you switch.
+- Both companies use `10.0.0.0/16`, so a classic "connect both VPNs" setup cannot tell them apart.
+- Adding another organization to the switch menu is up to whoever manages your device.
+
+The command line has a way around this, `cloudflared access tcp`, but then you keep one terminal per network, remember
+which port is which, and sign in again whenever a session runs out.
+
+Multi ZT Client puts that into one window: one switch per network, all of them on at once if you like.
+
+## How it works
+
+Each **Connection** is one way into an organization, for example *Nonprod* or *Prod*. For each one the app runs the
+official `cloudflared` in the background and gives you a local port that leads into that private network.
+
+```mermaid
+flowchart LR
+  subgraph Mac["Your Mac"]
+    T["Browser, kubectl, curl"]
+    A["127.0.0.1:41001"]
+    B["127.0.0.1:41002"]
+  end
+  T --> A & B
+  A --> CA["Cloudflare Access<br/>Acme login"] --> NA["Acme private network<br/>10.0.0.0/16"]
+  B --> CB["Cloudflare Access<br/>Globex login"] --> NB["Globex private network<br/>10.0.0.0/16"]
+  T -. everything else .-> I["Internet"]
 ```
 
-- Browsers pick the Connection with a PAC file; everything else goes direct.
-- Overlapping private CIDRs do not conflict, because each Connection has its own port.
-- Destinations are limited at the connector with `ipRules`, which deny by default.
+- **No network takeover.** No virtual interface, no routes, no admin rights. Only what you send to a local port goes through it.
+- **Same IP ranges are fine.** Every Connection has its own port, so two `10.0.0.0/16` networks never meet.
+- **Separate logins.** Each organization has its own session and its own token directory. One cannot use the other's.
+- **The organization stays in charge.** Who may connect is decided by its Cloudflare Access policy, and what they may reach by an allow list on its side.
+- **No custom protocol.** The app supervises the official `cloudflared` binary, pinned to one version and checked before every start.
 
-## Limits
+## Tutorial
 
-- TCP only: no UDP, no ICMP.
-- Access policies that require Gateway or WARP device posture will not pass, because the device is not enrolled in WARP.
-- Clients without SOCKS support (for example `psql`) need a local port forward on top of the proxy.
+This example connects one organization, *Acme*. Repeat it for the next one. All names are made up.
 
-## Run
+### 1. Prepare the organization (administrator, once)
 
-Needs macOS, Node.js, Rust and the Xcode command line tools
+You need a domain on Cloudflare and a machine inside the private network that can run `cloudflared`.
+
+**a. Create the Access application first**, so the hostname is never open. In the Cloudflare dashboard add a
+self-hosted application for `connect-nonprod.acme.example`, with a policy that allows only the people who need it.
+
+**b. Create the tunnel** on the machine inside the network:
+
+```sh
+cloudflared tunnel login
+cloudflared tunnel create connect-nonprod
+```
+
+**c. Say what may be reached.** In `~/.cloudflared/config.yml`:
+
+```yaml
+tunnel: <TUNNEL-UUID>
+credentials-file: /home/you/.cloudflared/<TUNNEL-UUID>.json
+
+ingress:
+  - hostname: connect-nonprod.acme.example
+    service: socks-proxy
+    originRequest:
+      ipRules:                    # anything not listed is refused
+        - prefix: 10.0.10.0/24    # web apps
+          ports: [80, 443]
+          allow: true
+        - prefix: 10.0.20.5/32    # a database
+          ports: [5432]
+          allow: true
+  - service: http_status:404
+```
+
+> **Do not leave out `ipRules`.** Without them, everyone who passes the Access policy can reach everything that machine can reach.
+
+**d. Check it, then publish it:**
+
+```sh
+cloudflared tunnel ingress validate
+cloudflared tunnel route dns connect-nonprod connect-nonprod.acme.example
+cloudflared tunnel run connect-nonprod
+```
+
+Opening `https://connect-nonprod.acme.example` in a private browser window must show the Access login. If it shows anything else, stop and fix the Access application.
+
+### 2. Add the organization in the app
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/add-dark.png">
+  <img alt="Add Organization sheet with name, connection, hostname, local port and addresses" src="docs/images/add-light.png" width="780">
+</picture>
+
+1. Click **+**.
+2. Type a name, then the hostname your administrator gave you. The app suggests a free local port.
+3. Under **Addresses**, list the names that belong to this network, for example `*.internal.acme.example`.
+   They are saved for now; they take effect once the browser support below is built.
+4. Click **Add and Sign In**. Your browser opens the organization's own login page. Sign in and click **Approve**.
+
+Administrators can hand out a [Profile file](docs/profile-format.md) instead. It fills in the form and never contains a secret.
+
+### 3. Turn it on and use it
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/organization-dark.png">
+  <img alt="Organization page listing its connections and services" src="docs/images/organization-light.png" width="780">
+</picture>
+
+The switch turns a Connection on. With its local port, `41001` here:
+
+```sh
+# a web app that has no public address
+curl --socks5-hostname 127.0.0.1:41001 http://wiki.internal.acme.example
+
+# Kubernetes: add the proxy to that cluster in your kubeconfig
+kubectl config set-cluster acme-staging --proxy-url=socks5://127.0.0.1:41001
+```
+
+Now add *Globex* the same way and leave both on.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/menu-dark.png">
+  <img alt="Menu bar popover with one switch per connection" src="docs/images/menu-light.png" width="330">
+</picture>
+
+Closing the window keeps the Connections on. The menu bar has the same switches.
+
+## What works today
+
+| | |
+| --- | --- |
+| Several organizations connected at once | Works |
+| Sign in with the browser, silent renewal, notice when a session ends | Works |
+| Menu bar, light and dark | Works |
+| Browser picks the right Connection by name | Planned |
+| Local ports for databases such as PostgreSQL | Planned |
+| Signed installer and automatic updates | Planned |
+
+## Good to know
+
+- TCP only. No UDP and no ping.
+- Programs that cannot use a SOCKS5 proxy, such as `psql`, need a local port forward on top for now.
+- Access policies that check the device through the Cloudflare One Client will not pass. If your organization requires that client, keep using it.
+- Cloudflare notes that long-lived connections through `cloudflared` may close unexpectedly. The app reconnects, but a program using the connection may have to retry.
+- Ask before you use this with an organization that is not yours. The tunnel side needs their administrator anyway.
+
+## Run from source
+
+Needs an Apple Silicon Mac with macOS 15 or later, Node.js, Rust and the Xcode command line tools
 ([Tauri prerequisites](https://tauri.app/start/prerequisites/)).
 
 ```sh
+git clone https://github.com/joeteerawit/multi-zt-client.git
+cd multi-zt-client
 npm ci
-npm run fetch-cloudflared   # the pinned cloudflared, checked; `tauri dev` and `tauri build` run it too
 npm run tauri dev
 ```
 
-Checks:
+The first run downloads the official `cloudflared` release and checks its checksum.
+`npm run tauri build` makes `Multi ZT Client.app`. Checks, folders and a way to try it with separate
+data are in [docs/development.md](docs/development.md).
 
-```sh
-npm run build
-cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
-```
+## Built with
 
-The Rust tests run the supervisor and the Sessions against a fake cloudflared that writes the real
-one's output; no test signs in anywhere or opens a browser.
+[Tauri 2](https://tauri.app) and React. The [glossary](GLOSSARY.md) explains the words, [docs/adr](docs/adr) the
+decisions and [docs/design.md](docs/design.md) the screens. Issues and ideas are welcome.
 
-`npm run tauri build` makes `Multi ZT Client.app` and a `.dmg` in `src-tauri/target/release/bundle/`.
-
-### Try it without touching your own data
-
-The app keeps its data in `~/Library/Application Support/io.github.joeteerawit.multi-zt-client`
-and its log in `~/Library/Logs/io.github.joeteerawit.multi-zt-client`. Start the built binary with
-another `HOME` to keep both apart, and quit any other running copy first (only one runs at a time):
-
-```sh
-npm run tauri build -- --debug --bundles app
-mkdir -p ~/mztc-try
-HOME=~/mztc-try "src-tauri/target/debug/bundle/macos/Multi ZT Client.app/Contents/MacOS/multi-zt-client"
-```
-
-Run it from a path without symlinks (not `/tmp`): Tauri refuses to start from one.
-
-## Folders
-
-One folder per domain concept, with the same names in Rust and TypeScript. The words are defined in the
-[glossary](GLOSSARY.md).
-
-```text
-src/                     React window
-  app/                   shell: entry point, window, theme
-  organization/          Organization and its Session
-  connection/            Connection and its Address Patterns
-  service/               Service
-  profile/               Profile
-src-tauri/               Tauri app (Rust)
-  src/app/               shell: windows, menu bar, commands, storage, log
-  src/organization/      Organization, Session, its cloudflared home
-  src/connection/        Connection, Address Pattern, cloudflared and its supervisor
-  src/service/           Service
-  src/profile/           Profile parser and the version 1 sample
-  cloudflared.env        the pinned cloudflared release
-scripts/
-  fetch-cloudflared.sh   downloads and checks the pinned cloudflared
-docs/
-  design.md              screens, states and UI rules
-  design/                mockups
-  adr/                   decisions
-  profile-format.md      the Profile file
-```
-
-## Docs
-
-- [Glossary](GLOSSARY.md)
-- [Design](docs/design.md) and [mockups](docs/design/)
-- [Profile format](docs/profile-format.md)
-- Decisions:
-  [0001 supervise the official cloudflared](docs/adr/0001-supervise-official-cloudflared.md),
-  [0002 one Connection per permission boundary](docs/adr/0002-organization-and-connection-model.md),
-  [0003 route with the macOS Automatic Proxy](docs/adr/0003-proxy-auto-config.md),
-  [0004 sessions](docs/adr/0004-sessions.md)
-
-Not affiliated with Cloudflare.
+This is an independent project. It is not made, sponsored or endorsed by Cloudflare. Cloudflare is a trademark of Cloudflare, Inc.
