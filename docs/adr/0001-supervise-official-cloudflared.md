@@ -3,9 +3,11 @@
 The app does not implement the Cloudflare Access protocol. It starts and watches the official
 `cloudflared` binary, one process per active Connection. The version is pinned in the app and the
 binary's SHA-256 checksum is verified before every start, so a swapped or updated binary never
-runs. Each process gets its own `HOME` inside the app's own directory, so it never reads or writes
-the person's `~/.cloudflared` and their own cloudflared setup keeps working. We do not fork
-cloudflared: security fixes arrive by moving the pin to a new upstream release.
+runs. Each Organization gets its own `HOME` inside the app's own directory, shared by all of its
+cloudflared processes, so one sign-in covers all its Connections and two Organizations never share
+one. cloudflared never reads or writes the person's `~/.cloudflared`, so their own cloudflared setup
+keeps working. We do not fork cloudflared: security fixes arrive by moving the pin to a new
+upstream release.
 
 ## Considered Options
 
