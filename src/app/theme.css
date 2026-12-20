@@ -1,0 +1,237 @@
+/*
+ * Colours and sizes from docs/design/Auto.html. The app follows the Mac light/dark setting
+ * through prefers-color-scheme; there is no theme switch in the app.
+ */
+:root {
+  color-scheme: light;
+  --acc: #0088ff;
+  --link: #0068da;
+  --ink: rgba(0, 0, 0, 0.85);
+  --mut: rgba(0, 0, 0, 0.57);
+  --fill: rgba(0, 0, 0, 0.08);
+  --grp: rgba(0, 0, 0, 0.03);
+  --sep: rgba(0, 0, 0, 0.1);
+  --win: #ffffff;
+  --side: #f2f2f4;
+  --field: #ffffff;
+  --off: rgba(0, 0, 0, 0.13);
+  --dash: rgba(0, 0, 0, 0.28);
+  --dim: rgba(0, 0, 0, 0.18);
+  --hov: rgba(0, 0, 0, 0.06);
+  --glass: linear-gradient(135deg, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 40%),
+    rgba(255, 255, 255, 0.66);
+  --rim: inset 0 0 0 1px rgba(255, 255, 255, 0.75), 0 0 0 0.5px rgba(0, 0, 0, 0.18),
+    0 4px 14px rgba(0, 0, 0, 0.1);
+  --sheet: rgba(255, 255, 255, 0.94);
+  --srim: 0 0 0 0.5px rgba(0, 0, 0, 0.2), 0 18px 50px rgba(0, 0, 0, 0.28);
+  --solid: #ffffff;
+  --line: #000000;
+
+  --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  --body: 13px;
+  --secondary: 11px;
+  --toolbar: 52px;
+  --tool-button: 36px;
+  --sidebar: 220px;
+  --sidebar-row: 32px;
+  --list-row: 40px;
+  --push-button: 24px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --acc: #0091ff;
+    --link: #419cff;
+    --ink: rgba(255, 255, 255, 0.85);
+    --mut: rgba(255, 255, 255, 0.58);
+    --fill: rgba(255, 255, 255, 0.1);
+    --grp: rgba(255, 255, 255, 0.045);
+    --sep: rgba(255, 255, 255, 0.12);
+    --win: #252525;
+    --side: #2d2d2e;
+    --field: #1a1a1a;
+    --off: rgba(255, 255, 255, 0.16);
+    --dash: rgba(255, 255, 255, 0.34);
+    --dim: rgba(0, 0, 0, 0.42);
+    --hov: rgba(255, 255, 255, 0.08);
+    --glass: linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 40%),
+      rgba(52, 52, 55, 0.66);
+    --rim: inset 0 0 0 1px rgba(255, 255, 255, 0.15), 0 0 0 0.5px rgba(0, 0, 0, 0.6),
+      0 4px 14px rgba(0, 0, 0, 0.3);
+    --sheet: rgba(42, 42, 43, 0.94);
+    --srim: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 0 0 0.5px #000000,
+      0 18px 50px rgba(0, 0, 0, 0.6);
+    --solid: #2d2d2e;
+    --line: #ffffff;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--win);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--body);
+  line-height: 1.35;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+a {
+  color: var(--link);
+}
+
+a:hover {
+  color: var(--ink);
+}
+
+button {
+  font: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 1px;
+}
+
+/* Glass is only for toolbar buttons, the sheet and the menu bar popover. */
+.glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  backdrop-filter: blur(22px) saturate(190%);
+  box-shadow: var(--rim);
+}
+
+.sheet {
+  background: var(--sheet);
+  box-shadow: var(--srim);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .glass {
+    background: var(--solid);
+    box-shadow: 0 0 0 1px var(--line);
+  }
+
+  .track,
+  .push {
+    box-shadow: 0 0 0 1px var(--line);
+  }
+}
+
+/* Window */
+
+.window {
+  display: flex;
+  height: 100%;
+}
+
+.sidebar {
+  flex: 0 0 var(--sidebar);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px 10px;
+  background: var(--side);
+  border-right: 1px solid var(--hov);
+}
+
+/* Room for the window controls, which macOS draws over the sidebar. */
+.sidebar-titlebar {
+  flex: none;
+  height: var(--toolbar);
+}
+
+.sidebar-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sidebar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--sidebar-row);
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: var(--body);
+}
+
+.sidebar-row[aria-current="page"] {
+  font-weight: 600;
+  background: var(--fill);
+}
+
+.sidebar-icon {
+  display: flex;
+  flex: none;
+  color: var(--link);
+}
+
+.content {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.toolbar {
+  flex: none;
+  height: var(--toolbar);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 20px;
+  border-bottom: 1px solid var(--sep);
+}
+
+.toolbar-title {
+  margin: 0;
+  font-size: var(--body);
+  font-weight: 700;
+}
+
+.empty {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 20px;
+  text-align: center;
+}
+
+.empty-title {
+  margin: 0;
+  font-size: var(--body);
+  font-weight: 600;
+}
+
+.empty-detail {
+  margin: 0;
+  font-size: var(--secondary);
+  color: var(--mut);
+}
