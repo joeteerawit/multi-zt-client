@@ -1,13 +1,10 @@
-import type { Connection } from "../connection";
-import type { Organization } from "../organization";
+import type { OrganizationDraft } from "../organization";
 
 /**
  * The importable file describing an Organization, its Connections and Services, without
- * secrets. The Session and the Connection state are runtime state, so a Profile has neither.
+ * secrets. The app reads and checks it; the window only receives the result.
  */
 export interface Profile {
   version: 1;
-  organization: Omit<Organization, "session" | "connections"> & {
-    connections: Omit<Connection, "state">[];
-  };
+  organization: OrganizationDraft;
 }

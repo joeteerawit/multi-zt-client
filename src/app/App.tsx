@@ -1,53 +1,205 @@
-/** The Overview window with no organizations added yet. */
+import { useCallback, useState } from "react";
+import { useView, type View } from "./backend";
+import { ReportContext } from "./report";
+import { Settings } from "./Settings";
+import { OrganizationIcon, OverviewIcon, SettingsIcon } from "./icons";
+import { sidebarStatus } from "../organization";
+import { Overview } from "../organization/Overview";
+import { OrganizationPage } from "../organization/OrganizationPage";
+import { OrganizationSheet } from "../organization/OrganizationSheet";
+import { ConnectionSheet } from "../connection/ConnectionSheet";
+
+type Page = { kind: "overview" } | { kind: "organization"; id: string } | { kind: "settings" };
+
+type SheetState =
+  | { kind: "addOrganization" }
+  | { kind: "editOrganization"; id: string }
+  | { kind: "addConnection"; organizationId: string }
+  | { kind: "editConnection"; organizationId: string; connectionId: string };
+
+/** The main window: sidebar, toolbar, content, and the sheets over it. */
 export function App() {
+  const view = useView();
+  const [page, setPage] = useState<Page>({ kind: "overview" });
+  const [sheet, setSheet] = useState<SheetState | null>(null);
+  const [report, setReport] = useState<string | null>(null);
+  const showReport = useCallback((message: string) => setReport(message), []);
+
+  if (!view) return null;
+  const organization =
+    page.kind === "organization" ? view.organizations.find((o) => o.id === page.id) : undefined;
+  // A removed Organization falls back to the Overview.
+  const shown: Page = page.kind === "organization" && !organization ? { kind: "overview" } : page;
+
   return (
-    <div className="window">
-      <nav className="sidebar" aria-label="Main">
-        <div className="sidebar-titlebar" data-tauri-drag-region />
-        <ul className="sidebar-list">
-          <li>
-            <span className="sidebar-row" aria-current="page">
-              <span className="sidebar-icon">
-                <OverviewIcon />
-              </span>
-              Overview
-            </span>
-          </li>
-        </ul>
-      </nav>
-      <div className="content">
-        <header className="toolbar" data-tauri-drag-region>
-          <h1 className="toolbar-title" data-tauri-drag-region>
-            Overview
-          </h1>
-        </header>
-        <main className="empty">
-          <h2 className="empty-title">No organizations yet</h2>
-          <p className="empty-detail">Organizations you add appear here.</p>
-        </main>
+    <ReportContext.Provider value={showReport}>
+      <div className="window">
+        <Sidebar view={view} page={shown} onSelect={setPage} />
+        <div className="content">
+          {report && (
+            <div className="report" role="alert">
+              <span>{report}</span>
+              <button type="button" className="push" onClick={() => setReport(null)}>
+                OK
+              </button>
+            </div>
+          )}
+          {view.storageProblem && (
+            <p className="report" role="alert">
+              {view.storageProblem}
+            </p>
+          )}
+          {shown.kind === "overview" && (
+            <Overview
+              organizations={view.organizations}
+              onAdd={() => setSheet({ kind: "addOrganization" })}
+            />
+          )}
+          {shown.kind === "settings" && <Settings />}
+          {organization && (
+            <OrganizationPage
+              organization={organization}
+              onEdit={() => setSheet({ kind: "editOrganization", id: organization.id })}
+              onAddConnection={() =>
+                setSheet({ kind: "addConnection", organizationId: organization.id })
+              }
+              onEditConnection={(connection) =>
+                setSheet({
+                  kind: "editConnection",
+                  organizationId: organization.id,
+                  connectionId: connection.id,
+                })
+              }
+            />
+          )}
+        </div>
       </div>
-    </div>
+      {sheet && <SheetHost view={view} sheet={sheet} onClose={() => setSheet(null)} onPage={setPage} />}
+    </ReportContext.Provider>
   );
 }
 
-/** Decorative: the row next to it carries the text label. */
-function OverviewIcon() {
+function SheetHost({
+  view,
+  sheet,
+  onClose,
+  onPage,
+}: {
+  view: View;
+  sheet: SheetState;
+  onClose: () => void;
+  onPage: (page: Page) => void;
+}) {
+  const find = (id: string) => view.organizations.find((o) => o.id === id);
+  switch (sheet.kind) {
+    case "addOrganization":
+      return (
+        <OrganizationSheet
+          onClose={onClose}
+          onAdded={(id) => {
+            onClose();
+            onPage({ kind: "organization", id });
+          }}
+          onRemoved={onClose}
+        />
+      );
+    case "editOrganization": {
+      const organization = find(sheet.id);
+      if (!organization) return null;
+      return (
+        <OrganizationSheet
+          organization={organization}
+          onClose={onClose}
+          onAdded={onClose}
+          onRemoved={() => {
+            onClose();
+            onPage({ kind: "overview" });
+          }}
+        />
+      );
+    }
+    case "addConnection": {
+      const organization = find(sheet.organizationId);
+      if (!organization) return null;
+      return <ConnectionSheet organization={organization} onClose={onClose} />;
+    }
+    case "editConnection": {
+      const organization = find(sheet.organizationId);
+      const connection = organization?.connections.find((c) => c.id === sheet.connectionId);
+      if (!organization || !connection) return null;
+      return (
+        <ConnectionSheet organization={organization} connection={connection} onClose={onClose} />
+      );
+    }
+  }
+}
+
+function Sidebar({
+  view,
+  page,
+  onSelect,
+}: {
+  view: View;
+  page: Page;
+  onSelect: (page: Page) => void;
+}) {
+  const current = (match: boolean) => (match ? ("page" as const) : undefined);
   return (
-    <svg
-      aria-hidden="true"
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="4" y="4" width="7" height="7" rx="1.5" />
-      <rect x="13" y="4" width="7" height="7" rx="1.5" />
-      <rect x="4" y="13" width="7" height="7" rx="1.5" />
-      <rect x="13" y="13" width="7" height="7" rx="1.5" />
-    </svg>
+    <nav className="sidebar" aria-label="Main">
+      <div className="sidebar-titlebar" data-tauri-drag-region />
+      <ul className="sidebar-list">
+        <li>
+          <button
+            type="button"
+            className="sidebar-row"
+            aria-current={current(page.kind === "overview")}
+            onClick={() => onSelect({ kind: "overview" })}
+          >
+            <span className="sidebar-icon">
+              <OverviewIcon />
+            </span>
+            Overview
+          </button>
+        </li>
+      </ul>
+      {view.organizations.length > 0 && (
+        <>
+          <h2 className="sidebar-heading">Organizations</h2>
+          <ul className="sidebar-list">
+            {view.organizations.map((organization) => (
+              <li key={organization.id}>
+                <button
+                  type="button"
+                  className="sidebar-row"
+                  aria-current={current(page.kind === "organization" && page.id === organization.id)}
+                  onClick={() => onSelect({ kind: "organization", id: organization.id })}
+                >
+                  <span className="sidebar-icon">
+                    <OrganizationIcon />
+                  </span>
+                  <span className="sidebar-name">{organization.name}</span>
+                  <span className="sidebar-status">{sidebarStatus(organization)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <ul className="sidebar-list sidebar-bottom">
+        <li>
+          <button
+            type="button"
+            className="sidebar-row"
+            aria-current={current(page.kind === "settings")}
+            onClick={() => onSelect({ kind: "settings" })}
+          >
+            <span className="sidebar-icon">
+              <SettingsIcon />
+            </span>
+            Settings
+          </button>
+        </li>
+      </ul>
+    </nav>
   );
 }

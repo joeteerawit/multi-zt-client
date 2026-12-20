@@ -8,9 +8,7 @@ pub mod service;
 use connection::watchdog;
 
 pub fn run() {
-    tauri::Builder::default()
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+    app::run();
 }
 
 /// The helper that ends cloudflared processes the app leaves behind; see

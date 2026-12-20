@@ -1,0 +1,112 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { ConnectionDraft } from "../connection";
+import type { Organization, OrganizationDraft } from "../organization";
+
+/** What the window and the menu bar show, as the app sends it. */
+export interface View {
+  organizations: Organization[];
+  storageProblem: string | null;
+}
+
+export type Field =
+  | "organizationName"
+  | "connectionName"
+  | "hostname"
+  | "localPort"
+  | "addressPatterns"
+  | "services"
+  | "profile";
+
+export interface Problem {
+  field: Field;
+  message: string;
+}
+
+/** Why the app refused a command: one message, or problems under their fields. */
+export interface Refusal {
+  message: string | null;
+  problems: Problem[];
+}
+
+export function asRefusal(error: unknown): Refusal {
+  if (typeof error === "object" && error !== null && "problems" in error) {
+    return error as Refusal;
+  }
+  return { message: String(error), problems: [] };
+}
+
+export interface Settings {
+  openAtLogin: boolean;
+  appVersion: string;
+  cloudflaredVersion: string;
+}
+
+export interface Imported {
+  organization: OrganizationDraft | null;
+  problems: Problem[];
+}
+
+export const backend = {
+  view: () => invoke<View>("get_view"),
+  suggestPort: () => invoke<number>("suggest_port"),
+  addOrganization: (organization: OrganizationDraft) =>
+    invoke<string>("add_organization", { organization }),
+  renameOrganization: (organizationId: string, name: string) =>
+    invoke<void>("rename_organization", { organizationId, name }),
+  removeOrganization: (organizationId: string) =>
+    invoke<void>("remove_organization", { organizationId }),
+  addConnection: (organizationId: string, connection: ConnectionDraft) =>
+    invoke<string>("add_connection", { organizationId, connection }),
+  updateConnection: (organizationId: string, connectionId: string, connection: ConnectionDraft) =>
+    invoke<void>("update_connection", { organizationId, connectionId, connection }),
+  removeConnection: (organizationId: string, connectionId: string) =>
+    invoke<void>("remove_connection", { organizationId, connectionId }),
+  setConnectionOn: (connectionId: string, on: boolean) =>
+    invoke<void>("set_connection_on", { connectionId, on }),
+  signIn: (organizationId: string, connectionId?: string) =>
+    invoke<void>("sign_in", { organizationId, connectionId: connectionId ?? null }),
+  cancelSignIn: (organizationId: string) => invoke<void>("cancel_sign_in", { organizationId }),
+  signOut: (organizationId: string) => invoke<void>("sign_out", { organizationId }),
+  importProfile: () => invoke<Imported | null>("import_profile"),
+  settings: () => invoke<Settings>("get_settings"),
+  setOpenAtLogin: (enabled: boolean) => invoke<void>("set_open_at_login", { enabled }),
+  showLogs: () => invoke<void>("show_logs"),
+  showMainWindow: () => invoke<void>("show_main_window"),
+  fitMenu: (height: number) => invoke<void>("fit_menu", { height }),
+  reduceTransparency: () => invoke<boolean>("reduce_transparency"),
+  quit: () => invoke<void>("quit"),
+};
+
+/** The current View, kept up to date by the app's `view` events. */
+export function useView(): View | null {
+  const [view, setView] = useState<View | null>(null);
+  useEffect(() => {
+    let live = true;
+    const stop = listen<View>("view", (event) => live && setView(event.payload));
+    backend.view().then((first) => live && setView(first));
+    return () => {
+      live = false;
+      stop.then((unlisten) => unlisten());
+    };
+  }, []);
+  return view;
+}
+
+/**
+ * Follows the Mac's Reduce Transparency setting. WebKit has no media query for it, so the app
+ * sends it, and `theme.css` reads the attribute.
+ */
+export function useReduceTransparency() {
+  useEffect(() => {
+    const apply = (reduce: boolean) => {
+      document.documentElement.dataset.reduceTransparency = String(reduce);
+    };
+    backend.reduceTransparency().then(apply);
+    const stop = listen<boolean>("reduce-transparency", (event) => apply(event.payload));
+    return () => {
+      stop.then((unlisten) => unlisten());
+    };
+  }, []);
+}
