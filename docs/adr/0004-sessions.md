@@ -10,6 +10,18 @@ Sign In.
 Tokens are files with mode `0600` in the app's own directory, and they are deleted on Sign Out.
 They are not kept in the Keychain, because cloudflared reads tokens only from files.
 
+## Constraints
+
+- Renewing a Connection token without a browser needs an organization token. Tested with
+  cloudflared 2026.10.4 against two organizations: it works.
+- Access returns that token only when the approve page follows a fresh login. If the browser
+  already has a session for the hostname, Access returns the literal text `not-available` instead.
+- cloudflared stores that text as if it were a token and then never replaces it, so the app must
+  detect it and delete the file before the next sign-in.
+- cloudflared opens the sign-in page with `open <url>`, so it lands in the default browser's last
+  used profile, which can be the wrong one for the Organization. How the app handles this is not
+  decided yet.
+
 ## Considered Options
 
 - **Let cloudflared re-authenticate on its own.** Rejected: it opens browser tabs at random moments,
