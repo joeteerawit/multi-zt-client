@@ -1,5 +1,4 @@
 import type { Connection, ConnectionDraft } from "../connection";
-import { switchedOn } from "../connection";
 import type { Session } from "./session";
 
 export type { Session } from "./session";
@@ -27,7 +26,7 @@ export interface Organization {
 }
 
 export function connectionsOn(organization: Organization): number {
-  return organization.connections.filter((c) => switchedOn(c.state)).length;
+  return organization.connections.filter((c) => c.state === "on").length;
 }
 
 /** The status on the Organization's sidebar row: `1 of 2`, `On` or `Signed out`. */

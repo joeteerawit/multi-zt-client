@@ -24,12 +24,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
+                position,
                 rect,
                 button_state: MouseButtonState::Up,
                 ..
             } = event
             {
-                toggle(tray.app_handle(), rect);
+                toggle(tray.app_handle(), position, rect);
             }
         })
         .build(app)?;
@@ -40,7 +41,7 @@ pub fn hidden_by_blur() {
     *HIDDEN_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 }
 
-fn toggle(app: &AppHandle, icon: Rect) {
+fn toggle(app: &AppHandle, click: PhysicalPosition<f64>, icon: Rect) {
     let Some(window) = app.get_webview_window(LABEL) else {
         return;
     };
@@ -59,9 +60,11 @@ fn toggle(app: &AppHandle, icon: Rect) {
     let position = icon.position.to_physical::<f64>(scale);
     let size = icon.size.to_physical::<f64>(scale);
     let width = WIDTH * scale;
-    let mut x = position.x + size.width / 2.0 - width / 2.0;
+    // Centred on the click: on the first click after a start, macOS can still report where the
+    // icon was before the other icons moved.
+    let mut x = click.x - width / 2.0;
     let y = position.y + size.height + 6.0 * scale;
-    if let Ok(Some(monitor)) = app.monitor_from_point(position.x, position.y) {
+    if let Ok(Some(monitor)) = app.monitor_from_point(click.x, click.y) {
         let left = f64::from(monitor.position().x) + 8.0 * scale;
         let right =
             f64::from(monitor.position().x) + f64::from(monitor.size().width) - width - 8.0 * scale;
