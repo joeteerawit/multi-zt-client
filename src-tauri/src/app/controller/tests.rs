@@ -198,6 +198,30 @@ fn without_an_organization_token_each_connection_signs_in_on_its_own() {
 }
 
 #[test]
+fn a_connection_access_refuses_does_not_end_the_session_of_the_others() {
+    let case = Case::new();
+    let controller = case.controller();
+    let id = add_and_sign_in(&case, &controller, &["Nonprod", "Prod"], "jwt");
+    fs::write(
+        case.home(&id).join("fake-refuse-connect-prod.acme.example"),
+        "",
+    )
+    .unwrap();
+    let prod = controller.view().organizations[0].connections[1].id.clone();
+
+    controller.set_connection_on(&prod, true).unwrap();
+
+    let view = wait(&controller, "prod needs a sign-in", |v| {
+        v.organizations[0].connections[1].needs_sign_in
+    });
+    assert_eq!(view.organizations[0].session, Session::Active);
+    assert_eq!(state(&view, 0), ConnectionState::On);
+    assert_eq!(case.ended_notices(), 0);
+    assert_eq!(case.fixture.opened().len(), 1, "no browser without a click");
+    controller.stop_all();
+}
+
+#[test]
 fn only_one_sign_in_at_a_time_and_it_can_be_cancelled() {
     let case = Case::new();
     let controller = case.controller();

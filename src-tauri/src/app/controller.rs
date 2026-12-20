@@ -134,8 +134,8 @@ pub struct ConnectionView {
     pub on: bool,
     pub state: ConnectionState,
     pub reason: Option<String>,
-    /// The Session is active, but this Connection has no token and no organization token can
-    /// get one: it needs its own Sign In.
+    /// The Session is active, but this Connection has no token and the organization token, if
+    /// there is one, did not get it one: it needs its own Sign In.
     pub needs_sign_in: bool,
 }
 
@@ -816,9 +816,16 @@ impl Controller {
                     runtime.state = ConnectionState::Off;
                     let info =
                         SessionInfo::from_tokens(&home(shared, &organization_id).tokens(now()));
-                    if info.state == Session::Active && !info.organization_token {
+                    // cloudflared also asks when Access refuses this one hostname, so a valid
+                    // organization token has only stopped working if nothing else runs on it.
+                    let alone = !others_run(inner, &organization_id, connection_id);
+                    if info.state == Session::Active && !(info.organization_token && alone) {
                         log::info!("{name}: a connection needs its own sign-in");
-                        runtime.needs_sign_in = true;
+                        inner
+                            .connections
+                            .entry(connection_id.to_string())
+                            .or_default()
+                            .needs_sign_in = true;
                         inner.sessions.entry(organization_id).or_default().session = info;
                     } else {
                         end_session(inner, notices, &organization_id);
@@ -889,6 +896,17 @@ fn signing_in_through(inner: &Inner, organization_id: &str, connection_id: &str)
         .get(organization_id)
         .and_then(|r| r.sign_in.as_ref())
         .is_some_and(|s| s.connection_id == connection_id)
+}
+
+/// Whether another Connection of the Organization is on or on its way.
+fn others_run(inner: &Inner, organization_id: &str, connection_id: &str) -> bool {
+    inner.organization(organization_id).is_some_and(|o| {
+        o.connections
+            .iter()
+            .filter(|c| c.id != connection_id)
+            .filter_map(|c| inner.connections.get(&c.id))
+            .any(|runtime| runtime.runner.is_some())
+    })
 }
 
 fn join_all(handles: Vec<Handle>) {

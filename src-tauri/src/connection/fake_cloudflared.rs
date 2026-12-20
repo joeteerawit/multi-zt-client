@@ -17,6 +17,7 @@
 //!   <seconds the Connection token lives>`, the organization token being `jwt`,
 //!   `not-available` or `none`.
 //! - `fake-deny`: Access denies the account after the sign-in.
+//! - `fake-refuse-<hostname>`: Access gives no Connection token for an organization token.
 //! - `fake-offline`: every connection fails with a DNS error, like a lost network.
 //! - `fake-exit`: the process exits at once with an error.
 //! - `fake-link-host`: the host the sign-in link points to, instead of the hostname.
@@ -143,7 +144,8 @@ fn serve(mut stream: TcpStream, home: &Path, hostname: &str) {
     let app = tokens.join(format!("{hostname}-{AUD}-token"));
     let organization = tokens.join(format!("{AUTH_DOMAIN}-org-token"));
     if !valid(&app) {
-        if valid(&organization) {
+        let refused = home.join(format!("fake-refuse-{hostname}")).exists();
+        if valid(&organization) && !refused {
             write_private(&app, jwt(now() + 3600, "sam@acme.example").as_bytes());
         } else if !transfer(home, hostname, &app, &organization) {
             return;

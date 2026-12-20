@@ -25,6 +25,8 @@ They are not kept in the Keychain, because cloudflared reads tokens only from fi
   gave the placeholder below), each Connection that asks for a browser needs its own Sign In,
   and the window says so; the Session lasts while any Connection token is valid.
 - **The Session ends** when no valid token is left, or when the organization token stops working.
+  cloudflared asks for a browser in the same way when Access refuses only one hostname, so while
+  another Connection of the Organization runs, only the refused one stops and needs its own Sign In.
   The person gets one notification per end. The app shows when the Session ends.
 - One sign-in at a time per Organization. It can be cancelled, and it gives up after five
   minutes.
