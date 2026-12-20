@@ -1,0 +1,28 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The main window: Overview, Organizations and Settings.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "allow-get-view",
+    "allow-suggest-port",
+    "allow-add-organization",
+    "allow-rename-organization",
+    "allow-remove-organization",
+    "allow-add-connection",
+    "allow-update-connection",
+    "allow-remove-connection",
+    "allow-set-connection-on",
+    "allow-sign-in",
+    "allow-cancel-sign-in",
+    "allow-sign-out",
+    "allow-import-profile",
+    "allow-get-settings",
+    "allow-set-open-at-login",
+    "allow-show-logs",
+    "allow-reduce-transparency"
+  ]
+}

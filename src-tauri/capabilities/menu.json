@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "menu",
+  "description": "The menu bar popover: switches, open the window, quit.",
+  "windows": ["menu"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-view",
+    "allow-set-connection-on",
+    "allow-show-main-window",
+    "allow-fit-menu",
+    "allow-reduce-transparency",
+    "allow-quit"
+  ]
+}

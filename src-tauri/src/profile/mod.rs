@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::organization::Organization;
+use crate::organization::OrganizationDraft;
 
 /// The importable file describing an Organization, its Connections and Services, without
 /// secrets.
@@ -11,7 +11,7 @@ use crate::organization::Organization;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Profile {
     pub version: Version,
-    pub organization: Organization,
+    pub organization: OrganizationDraft,
 }
 
 /// The Profile format versions this build reads.
@@ -58,8 +58,7 @@ impl Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::connection::{AddressPattern, ConnectionState};
-    use crate::organization::Session;
+    use crate::connection::AddressPattern;
     use crate::service::Service;
 
     const SAMPLE: &str = include_str!("sample-v1.json");
@@ -78,7 +77,6 @@ mod tests {
         assert_eq!(profile.version, Version::V1);
         let organization = &profile.organization;
         assert_eq!(organization.name, "Acme");
-        assert_eq!(organization.session, Session::SignedOut);
         assert_eq!(organization.connections.len(), 2);
 
         let nonprod = &organization.connections[0];
@@ -89,7 +87,6 @@ mod tests {
             nonprod.address_patterns,
             [AddressPattern("*.internal.acme.example".into())]
         );
-        assert_eq!(nonprod.state, ConnectionState::Off);
         assert_eq!(
             nonprod.services[1],
             Service::Database {
