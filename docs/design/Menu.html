@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Menu bar, light</title>
+
+</head>
+<body>
+
+
+<style>
+:root{color-scheme:light;--acc:#0088FF;--link:#0068DA;--ink:rgba(0,0,0,.85);--mut:rgba(0,0,0,.57);--fill:rgba(0,0,0,.08);--grp:rgba(0,0,0,.03);--sep:rgba(0,0,0,.1);--win:#FFFFFF;--side:#F2F2F4;--field:#FFFFFF;--off:rgba(0,0,0,.13);--dash:rgba(0,0,0,.28);--dim:rgba(0,0,0,.18);--hov:rgba(0,0,0,.06);--glass:linear-gradient(135deg,rgba(255,255,255,.6),rgba(255,255,255,0) 40%),rgba(255,255,255,.66);--rim:inset 0 0 0 1px rgba(255,255,255,.75),0 0 0 .5px rgba(0,0,0,.18),0 4px 14px rgba(0,0,0,.1);--sheet:rgba(255,255,255,.94);--srim:0 0 0 .5px rgba(0,0,0,.2),0 18px 50px rgba(0,0,0,.28);--solid:#FFFFFF;--line:#000000;--wall:radial-gradient(circle at 85% 20%,#8FD0F5 0 22%,transparent 22.5%),radial-gradient(circle at 10% 75%,#0C3C9C 0 34%,transparent 34.5%),#1257D6;}
+body{margin:0}
+a{color:var(--link)}a:hover{color:var(--ink)}
+button{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--link);outline-offset:1px}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(190%);backdrop-filter:blur(22px) saturate(190%);box-shadow:var(--rim)}
+.sheet{background:var(--sheet);box-shadow:var(--srim)}
+.tool:hover,.side:hover{background:var(--hov)}
+.item:hover{background:var(--acc);color:#FFFFFF}
+@media (prefers-reduced-transparency:reduce){.glass{background:var(--solid);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media (prefers-contrast:more){.glass{background:var(--solid);box-shadow:0 0 0 1px var(--line)}.track,.push{box-shadow:0 0 0 1px var(--line)}}
+</style>
+
+<div style="position: relative; width: 380px; height: 400px; overflow: hidden; background: var(--wall); font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif; font-size: 13px; color: var(--ink); line-height: 1.35">
+<div aria-hidden="true" style="height: 30px; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 0 20px; color: #FFFFFF; font-size: 13px; font-weight: 500"><span style="display: flex; padding: 3px 9px; border-radius: 11px; background: rgba(255,255,255,.26)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M4 8h16M4 16h4M11 16h4M18 16h2"></path></svg></span><span>Sun 10:42</span></div>
+<div class="glass" style="position: absolute; top: 36px; left: 40px; right: 40px; box-sizing: border-box; border-radius: 16px; padding: 10px 6px 6px">
+<h1 style="margin: 0 9px 5px; font-size: 13px; font-weight: 700">Multi ZT Client</h1>
+<ul style="list-style: none; margin: 0; padding: 0"><li style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 9px"><div>Nonprod<p style="margin: 0; font-size: 11px">Acme</p></div><button type="button" role="switch" aria-checked="true" aria-label="Acme, Nonprod" style="width: 54px; height: 24px; padding: 0; border: 0; background: transparent; display: flex; align-items: center; flex: none"><span class="track" style="width: 54px; height: 24px; border-radius: 12px; background: var(--acc); display: flex; justify-content: flex-end; padding: 2px; box-sizing: border-box"><span style="width: 32px; height: 20px; border-radius: 10px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.16)"></span></span></button></li><li style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 9px"><div>Prod<p style="margin: 0; font-size: 11px">Acme</p></div><button type="button" role="switch" aria-checked="false" aria-label="Acme, Prod" style="width: 54px; height: 24px; padding: 0; border: 0; background: transparent; display: flex; align-items: center; flex: none"><span class="track" style="width: 54px; height: 24px; border-radius: 12px; background: var(--off); display: flex; justify-content: flex-start; padding: 2px; box-sizing: border-box"><span style="width: 32px; height: 20px; border-radius: 10px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.16)"></span></span></button></li><li style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 9px"><div>Nonprod<p style="margin: 0; font-size: 11px">Northwind</p></div><button type="button" role="switch" aria-checked="true" aria-label="Northwind, Nonprod" style="width: 54px; height: 24px; padding: 0; border: 0; background: transparent; display: flex; align-items: center; flex: none"><span class="track" style="width: 54px; height: 24px; border-radius: 12px; background: var(--acc); display: flex; justify-content: flex-end; padding: 2px; box-sizing: border-box"><span style="width: 32px; height: 20px; border-radius: 10px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.16)"></span></span></button></li><li style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 9px"><div>Nonprod<p style="margin: 0; font-size: 11px">Globex, sign in again</p></div><button type="button" role="switch" aria-checked="false" aria-label="Globex, sign in again, Nonprod" style="width: 54px; height: 24px; padding: 0; border: 0; background: transparent; display: flex; align-items: center; flex: none"><span class="track" style="width: 54px; height: 24px; border-radius: 12px; background: var(--off); display: flex; justify-content: flex-start; padding: 2px; box-sizing: border-box"><span style="width: 32px; height: 20px; border-radius: 10px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.16)"></span></span></button></li></ul>
+<div style="border-top: 1px solid var(--sep); display: flex; flex-direction: column; margin: 6px 0 0; padding-top: 6px"><button type="button" class="item" style="height: 24px; padding: 0 9px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font-size: 13px; text-align: left">Open Multi ZT Client</button><button type="button" class="item" style="height: 24px; padding: 0 9px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font-size: 13px; text-align: left">Quit and Disconnect All</button></div>
+</div></div>
+
+
+</body>
+</html>

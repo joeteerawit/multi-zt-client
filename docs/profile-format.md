@@ -1,0 +1,104 @@
+# Profile format
+
+A Profile is the file an administrator hands out so a person can add an Organization without typing
+its Connections and Services. It is JSON and holds no secrets: no tokens, passwords or keys. The
+person signs in after importing it.
+
+## Version 1 sample
+
+```json
+{
+  "version": 1,
+  "organization": {
+    "name": "Acme",
+    "connections": [
+      {
+        "name": "Nonprod",
+        "hostname": "connect-nonprod.acme.example",
+        "localPort": 41001,
+        "addressPatterns": ["*.internal.acme.example"],
+        "services": [
+          {
+            "kind": "webApp",
+            "name": "Grafana",
+            "url": "https://grafana-nonprod.internal.acme.example"
+          },
+          {
+            "kind": "database",
+            "name": "Orders database",
+            "host": "orders-db-nonprod.internal.acme.example",
+            "port": 5432,
+            "localPort": 15432
+          },
+          {
+            "kind": "kubernetesCluster",
+            "name": "Staging cluster",
+            "server": "https://k8s-staging.internal.acme.example:6443"
+          }
+        ]
+      },
+      {
+        "name": "Prod",
+        "hostname": "connect-prod.acme.example",
+        "localPort": 41002,
+        "addressPatterns": [
+          "grafana-prod.internal.acme.example",
+          "orders-db-prod.internal.acme.example"
+        ],
+        "services": [
+          {
+            "kind": "webApp",
+            "name": "Grafana",
+            "url": "https://grafana-prod.internal.acme.example"
+          },
+          {
+            "kind": "database",
+            "name": "Orders database",
+            "host": "orders-db-prod.internal.acme.example",
+            "port": 5432,
+            "localPort": 15433
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+The same sample is the test fixture
+[`src-tauri/src/profile/sample-v1.json`](../src-tauri/src/profile/sample-v1.json). A Rust test
+parses it and fails if the block above differs from it, so this page and the parser cannot drift.
+
+`grafana-prod.internal.acme.example` matches the Nonprod wildcard and the Prod full name. The most
+specific pattern wins, so it goes through Prod ([ADR 0003](adr/0003-proxy-auto-config.md)).
+
+## Fields
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `version` | number | Format version. Only `1` exists. |
+| `organization.name` | string | Name shown in this app only. |
+| `organization.connections` | array | One or more Connections. |
+| `connections[].name` | string | Name of the Connection, for example `Nonprod`. |
+| `connections[].hostname` | string | The Access hostname the administrator published for this Connection. |
+| `connections[].localPort` | number | Loopback port of the Connection's local proxy. |
+| `connections[].addressPatterns` | array of strings | Full names (`grafana.internal.acme.example`) or wildcards (`*.internal.acme.example`) sent through this Connection. |
+| `connections[].services` | array | Services reached through this Connection. |
+
+Each Service has a `kind` and a `name`, plus fields for its kind:
+
+| `kind` | Fields | Shown as |
+| --- | --- | --- |
+| `webApp` | `url` | Opened in the browser. |
+| `database` | `host`, `port`, `localPort` | `127.0.0.1:localPort`, for clients that cannot use a proxy. |
+| `kubernetesCluster` | `server` | The Connection's proxy, `socks5://127.0.0.1:<localPort>`. |
+
+## Rules
+
+- Unknown fields are rejected, at every level. A typo fails the import instead of being ignored.
+- Unknown versions are rejected. The version is checked first, so a file from a newer app says
+  "unsupported profile version N" instead of naming a field this build does not know.
+- A Profile holds no runtime state: `session` on the organization and `state` on a Connection are
+  rejected like any other unknown field.
+- Saving fails if an address pattern is already used by another Connection
+  ([ADR 0003](adr/0003-proxy-auto-config.md)).

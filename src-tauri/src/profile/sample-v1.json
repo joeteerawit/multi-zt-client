@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "organization": {
+    "name": "Acme",
+    "connections": [
+      {
+        "name": "Nonprod",
+        "hostname": "connect-nonprod.acme.example",
+        "localPort": 41001,
+        "addressPatterns": ["*.internal.acme.example"],
+        "services": [
+          {
+            "kind": "webApp",
+            "name": "Grafana",
+            "url": "https://grafana-nonprod.internal.acme.example"
+          },
+          {
+            "kind": "database",
+            "name": "Orders database",
+            "host": "orders-db-nonprod.internal.acme.example",
+            "port": 5432,
+            "localPort": 15432
+          },
+          {
+            "kind": "kubernetesCluster",
+            "name": "Staging cluster",
+            "server": "https://k8s-staging.internal.acme.example:6443"
+          }
+        ]
+      },
+      {
+        "name": "Prod",
+        "hostname": "connect-prod.acme.example",
+        "localPort": 41002,
+        "addressPatterns": [
+          "grafana-prod.internal.acme.example",
+          "orders-db-prod.internal.acme.example"
+        ],
+        "services": [
+          {
+            "kind": "webApp",
+            "name": "Grafana",
+            "url": "https://grafana-prod.internal.acme.example"
+          },
+          {
+            "kind": "database",
+            "name": "Orders database",
+            "host": "orders-db-prod.internal.acme.example",
+            "port": 5432,
+            "localPort": 15433
+          }
+        ]
+      }
+    ]
+  }
+}
