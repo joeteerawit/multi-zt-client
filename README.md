@@ -181,4 +181,6 @@ data are in [docs/development.md](docs/development.md).
 [Tauri 2](https://tauri.app) and React. The [glossary](GLOSSARY.md) explains the words, [docs/adr](docs/adr) the
 decisions and [docs/design.md](docs/design.md) the screens. Issues and ideas are welcome.
 
+Released under the [MIT License](LICENSE). The bundled `cloudflared` is Cloudflare's, under the Apache License 2.0.
+
 This is an independent project. It is not made, sponsored or endorsed by Cloudflare. Cloudflare is a trademark of Cloudflare, Inc.
