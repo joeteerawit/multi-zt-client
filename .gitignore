@@ -1,3 +1,5 @@
+# The key that signs updates. Losing or leaking it breaks updates for everyone.
+/.keys/
 # POC files hold real organization names, resource ids and tunnel tokens
 /poc/
 .env
