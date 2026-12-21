@@ -1037,6 +1037,26 @@ fn a_change_that_cannot_be_saved_is_not_kept() {
     ));
     could_not_save(controller.remove_service(&nonprod.id, 0, "Grafana"));
     could_not_save(controller.remove_organization(&id));
+    let (proxy, automatic) = {
+        let view = controller.view();
+        (view.automatic_proxy.status.setting, view.update.automatic)
+    };
+    for refused in [
+        controller.set_automatic_proxy(true),
+        controller.set_automatic_update_check(!automatic),
+    ] {
+        let message = refused.unwrap_err().message.unwrap_or_default();
+        assert!(
+            message.starts_with("The setting was not saved: "),
+            "{message}"
+        );
+    }
+    let view = controller.view();
+    assert_eq!(
+        (view.automatic_proxy.status.setting, view.update.automatic),
+        (proxy, automatic),
+        "the switches show what is saved"
+    );
 
     assert_eq!(
         saved_view(&controller),
@@ -1344,4 +1364,50 @@ fn the_watchdog_helper_ends_cloudflared_and_restores_the_proxy_if_the_app_cannot
     assert_eq!(second.len(), 1);
     controller.quit();
     assert!(second.iter().all(|pid| !alive(*pid as u32)));
+}
+
+#[test]
+fn settings_files_that_cannot_be_used_fall_back_to_asking_and_checking() {
+    use std::os::unix::fs::PermissionsExt;
+    let case = Case::new();
+    fs::create_dir_all(case.data_dir()).unwrap();
+    fs::write(case.data_dir().join("automatic-proxy.json"), "{ not json").unwrap();
+    let updates = case.data_dir().join("updates.json");
+    fs::write(&updates, r#"{"automaticCheck": false}"#).unwrap();
+    fs::set_permissions(&updates, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let controller = case.controller();
+    add_and_sign_in(&case, &controller, &["Nonprod"], "jwt");
+
+    // The question shows again once a Connection is on.
+    let view = wait(&controller, "asked", |v| v.automatic_proxy.ask);
+    fs::set_permissions(&updates, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(view.automatic_proxy.status.setting, None);
+    assert_eq!(case.networksetup.changes(), Vec::<String>::new());
+    assert!(view.update.automatic, "the default applies");
+    controller.stop_all();
+}
+
+#[test]
+fn sign_in_without_a_connection_named_goes_through_one_that_is_on() {
+    let case = Case::new();
+    let controller = case.controller();
+    let id = add_and_sign_in(&case, &controller, &["Nonprod", "Prod"], "jwt");
+    let connections = controller.view().organizations[0].connections.clone();
+    let (nonprod, prod) = (&connections[0].id, &connections[1].id);
+    controller.set_connection_on(prod, true).unwrap();
+    controller.set_connection_on(nonprod, false).unwrap();
+    controller.sign_out(&id).unwrap();
+
+    controller.sign_in(&id, None).unwrap();
+
+    let view = wait(&controller, "sign-in page", |v| {
+        v.organizations[0].sign_in_link_opened
+    });
+    assert_eq!(
+        view.organizations[0].sign_in_connection_id.as_ref(),
+        Some(prod)
+    );
+    assert_eq!(case.fixture.opened().len(), 2);
+    controller.stop_all();
 }

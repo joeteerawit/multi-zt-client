@@ -645,3 +645,22 @@ fn output_networksetup_is_not_known_to_print_is_named_not_guessed() {
         "{not_started}"
     );
 }
+
+#[test]
+fn a_service_that_cannot_be_read_during_a_new_port_stays_to_be_restored() {
+    let case = Case::new();
+    case.fake.set_auto(WIFI, THEIRS, false);
+    case.apply().unwrap();
+    // Wi-Fi is gone from the list for a moment, so its setting cannot be read.
+    case.fake.services(&[LAN]);
+    let newer = "http://127.0.0.1:45999/proxy.pac?v=2";
+
+    let refused = previous::update(&case.fake.networksetup(), &case.backup(), newer);
+
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(case.fake.auto(LAN), (Some(newer.into()), true));
+    case.fake.services(&[WIFI, LAN]);
+    case.restore().unwrap();
+    assert_eq!(case.fake.auto(WIFI), (Some(THEIRS.into()), false));
+    assert!(!case.fake.auto(LAN).1);
+}
