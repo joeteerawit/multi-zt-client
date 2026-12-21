@@ -1,0 +1,22 @@
+# Changelog
+
+What changed in each release of Multi ZT Client. `make release` copies the section of a version
+into its GitHub release and into the notes the app shows before it updates.
+
+## 0.1.1
+
+- A small release to try automatic updates: Multi ZT Client 0.1.0 finds it, downloads it and
+  installs it when you choose Restart to Update. Nothing else changes.
+
+## 0.1.0
+
+The first release, for Macs with Apple silicon and macOS 15 or later.
+
+- Stay connected to several Cloudflare Zero Trust organizations at the same time, each with its
+  own sign-in in your browser.
+- Turn each connection on and off with its switch, in the window or in the menu bar.
+- With your yes, browsers reach your organizations' addresses through the right connection by
+  their names; everything else goes straight to the internet.
+- Databases get a local port for any client; web apps open with Open, and Copy gives an address
+  or a kubectl command.
+- Checks for a new version once a day and installs it only when you choose Restart to Update.

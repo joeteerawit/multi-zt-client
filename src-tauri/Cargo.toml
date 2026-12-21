@@ -39,6 +39,8 @@ uuid = { version = "1.29", features = ["v4"] }
 [dev-dependencies]
 # A mock app for the updater plugin, so its checks run against a local server.
 tauri = { version = "2.13", features = ["test"] }
+# `examples/verify_update.rs`: checks a release's updater signature.
+minisign-verify = "0.3.2"
 tempfile = "3.27"
 
 

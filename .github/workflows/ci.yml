@@ -27,24 +27,6 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
 
-      # The app bundles the pinned cloudflared; the script checks both checksums.
-      - name: Fetch cloudflared
-        run: sh scripts/fetch-cloudflared.sh
-
-      - name: Install
-        run: npm ci
-
-      - name: Build the window
-        run: npm run build
-
-      - name: Format
-        working-directory: src-tauri
-        run: cargo fmt --check
-
-      - name: Clippy
-        working-directory: src-tauri
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Test
-        working-directory: src-tauri
-        run: cargo test
+      # The same checks as `make check` and `make release`.
+      - name: Checks
+        run: sh scripts/check.sh
