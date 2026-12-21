@@ -11,12 +11,8 @@
 //! where `MZTC_UPDATE_ENDPOINT` points, so it never contacts GitHub by itself, and tests can
 //! use a local server.
 
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::task::Poll;
 use std::time::Duration;
 
 use tauri::{AppHandle, Runtime};
@@ -160,54 +156,53 @@ impl Release for Found {
     }
 
     fn download(self: Box<Self>) -> Result<Box<dyn Package>, Failure> {
-        let Found { mut update, limits } = *self;
-        update.timeout = Some(limits.download_time);
+        let Found { update, limits } = *self;
         let version = update.version.clone();
-        let too_big = AtomicBool::new(false);
-        let downloaded = {
-            let mut received = 0u64;
-            let download = update.download(
-                |chunk, length| {
-                    received += chunk as u64;
-                    if received > limits.package_bytes
-                        || length.is_some_and(|length| length > limits.package_bytes)
-                    {
-                        too_big.store(true, Ordering::SeqCst);
-                    }
-                },
-                || {},
-            );
-            tauri::async_runtime::block_on(unless(&too_big, download))
-        };
-        if too_big.load(Ordering::SeqCst) {
-            return Err(Failure {
-                message: format!(
-                    "Version {version} was not downloaded: it is larger than {} MB.",
-                    limits.package_bytes / (1024 * 1024)
-                ),
-                unreachable: false,
+        let downloaded = tauri::async_runtime::block_on(fetch(&update.download_url, limits))
+            .and_then(|bytes| match bytes {
+                Some(bytes) => update.verify(&bytes).map(|()| Some(bytes)),
+                None => Ok(None),
             });
-        }
         match downloaded {
-            Some(Ok(bytes)) => Ok(Box::new(Downloaded { update, bytes })),
-            Some(Err(error)) => {
+            Ok(Some(bytes)) => Ok(Box::new(Downloaded { update, bytes })),
+            Ok(None) => Err(other(format!(
+                "Version {version} was not downloaded: it is larger than {} MB.",
+                limits.package_bytes / (1024 * 1024)
+            ))),
+            Err(error) => {
                 log::warn!("update download: {error}");
                 Err(download_failure(&version, &error))
             }
-            None => unreachable!("only stopped when too big"),
         }
     }
 }
 
-/// Runs `future` until it ends or `stop` is set; then it is dropped, which ends the download.
-async fn unless<F: Future>(stop: &AtomicBool, future: F) -> Option<F::Output> {
-    let mut future = pin!(future);
-    std::future::poll_fn(|context| match future.as_mut().poll(context) {
-        Poll::Ready(output) => Poll::Ready(Some(output)),
-        Poll::Pending if stop.load(Ordering::SeqCst) => Poll::Ready(None),
-        Poll::Pending => Poll::Pending,
-    })
-    .await
+/// The package, not yet verified, or `None` once it passes the limit. The plugin's own
+/// download cannot be stopped while data keeps coming, so it would take any amount.
+/// The plugin's check, which always comes first, also sets up TLS for this client.
+async fn fetch(url: &Url, limits: Limits) -> Result<Option<Vec<u8>>, Error> {
+    let mut response = reqwest::Client::builder()
+        .user_agent(concat!("multi-zt-client/", env!("CARGO_PKG_VERSION")))
+        .timeout(limits.download_time)
+        .no_proxy()
+        .build()?
+        .get(url.clone())
+        .send()
+        .await?;
+    if !response.status().is_success() {
+        return Err(Error::Network(format!("status {}", response.status())));
+    }
+    if response.content_length() > Some(limits.package_bytes) {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if (bytes.len() + chunk.len()) as u64 > limits.package_bytes {
+            return Ok(None);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(Some(bytes))
 }
 
 struct Downloaded {

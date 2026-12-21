@@ -2063,6 +2063,7 @@ dependencies = [
  "minisign-verify",
  "objc2-app-kit",
  "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2",

@@ -6,6 +6,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -39,6 +40,8 @@ enum Reply {
 struct Server {
     port: u16,
     requests: Arc<Mutex<Vec<String>>>,
+    /// Bytes sent by [`Reply::Long`] and [`Reply::Endless`].
+    sent: Arc<AtomicU64>,
 }
 
 impl Server {
@@ -49,15 +52,22 @@ impl Server {
         let base = Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap();
         let routes: Arc<HashMap<&str, Reply>> = Arc::new(routes(&base).into_iter().collect());
         let requests = Arc::new(Mutex::new(Vec::new()));
+        let sent = Arc::new(AtomicU64::new(0));
         let log = requests.clone();
+        let count = sent.clone();
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let routes = routes.clone();
                 let log = log.clone();
-                thread::spawn(move || answer(stream, &routes, &log));
+                let count = count.clone();
+                thread::spawn(move || answer(stream, &routes, &log, &count));
             }
         });
-        Server { port, requests }
+        Server {
+            port,
+            requests,
+            sent,
+        }
     }
 
     fn url(&self, path: &str) -> Url {
@@ -69,7 +79,12 @@ impl Server {
     }
 }
 
-fn answer(mut stream: TcpStream, routes: &HashMap<&str, Reply>, log: &Mutex<Vec<String>>) {
+fn answer(
+    mut stream: TcpStream,
+    routes: &HashMap<&str, Reply>,
+    log: &Mutex<Vec<String>>,
+    count: &AtomicU64,
+) {
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -112,6 +127,7 @@ fn answer(mut stream: TcpStream, routes: &HashMap<&str, Reply>, log: &Mutex<Vec<
             while result.is_ok() && sent < length {
                 result = stream.write_all(&chunk);
                 sent += chunk.len() as u64;
+                count.store(sent, Ordering::SeqCst);
             }
             result
         }
@@ -119,6 +135,7 @@ fn answer(mut stream: TcpStream, routes: &HashMap<&str, Reply>, log: &Mutex<Vec<
             let mut result = stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
             while result.is_ok() {
                 result = stream.write_all(&chunk);
+                count.fetch_add(chunk.len() as u64, Ordering::SeqCst);
             }
             result
         }
@@ -322,7 +339,6 @@ fn a_package_bigger_than_the_limit_is_not_downloaded() {
     for reply in [Reply::Long(64 * 1024 * 1024), Reply::Endless] {
         let server = release("0.2.0", SIGNATURE, reply);
         let installed = Installed::new();
-        let started = Instant::now();
 
         let failure = failed(found(&server, &installed).download());
 
@@ -330,9 +346,11 @@ fn a_package_bigger_than_the_limit_is_not_downloaded() {
             failure.message,
             "Version 0.2.0 was not downloaded: it is larger than 1 MB."
         );
+        // The limit is 1 MB; what is on its way in the buffers comes on top.
+        let sent = server.sent.load(Ordering::SeqCst);
         assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "stops at the limit"
+            sent < 16 * 1024 * 1024,
+            "stops at the limit, not after {sent} bytes"
         );
     }
 }

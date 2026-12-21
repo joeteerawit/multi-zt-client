@@ -25,6 +25,8 @@ tauri-plugin-single-instance = "2.5"
 # Only rustls: no system proxy, so an update never goes through a Connection. On macOS the
 # plugin always unpacks .tar.gz; its `zip` feature is for Windows.
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls"] }
+# The version and TLS setup of the updater plugin, which does not re-export it.
+reqwest = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.23"
