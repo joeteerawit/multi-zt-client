@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use super::fake_networksetup::FakeNetworksetup;
 use super::previous::{self, Backup, NotSet};
 use super::*;
+use crate::connection::fake_cloudflared::test_program;
 use crate::connection::watchdog::{self, Watchdog};
 
 const BASE: &str = "http://127.0.0.1:45999/proxy.pac";
@@ -428,16 +429,7 @@ fn the_watchdog_restores_after_the_app_is_killed() {
     case.fake.set_auto(WIFI, THEIRS, false);
     let exe = std::env::current_exe().unwrap();
     let helper = case.data.path().join("helper");
-    fs::write(
-        &helper,
-        format!(
-            "#!/bin/sh\nexec '{}' --exact automatic_proxy::tests::fake_watchdog_main \
-             --nocapture --test-threads=1 -- \"$@\"\n",
-            exe.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+    test_program(&helper, "automatic_proxy::tests::fake_watchdog_main");
     let backup = backup_path(case.data.path());
 
     let mut app = Command::new(&exe)

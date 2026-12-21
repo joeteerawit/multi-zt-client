@@ -272,18 +272,11 @@ impl Fixture {
         fs::create_dir_all(&bin).unwrap();
         fs::create_dir_all(&opener).unwrap();
 
-        let exe = std::env::current_exe().expect("test binary");
         let program = bin.join("cloudflared");
-        fs::write(
+        test_program(
             &program,
-            format!(
-                "#!/bin/sh\nexec '{}' --exact connection::fake_cloudflared::fake_cloudflared_main \
-                 --nocapture --test-threads=1 -- \"$@\"\n",
-                exe.display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            "connection::fake_cloudflared::fake_cloudflared_main",
+        );
 
         let open = opener.join("open");
         fs::write(
@@ -301,6 +294,23 @@ impl Fixture {
             dir,
             cloudflared: Cloudflared { program, sha256 },
         }
+    }
+
+    /// The watchdog helper for a [`Watchdog`](super::watchdog::Watchdog): this test binary
+    /// as `automatic_proxy::tests::fake_watchdog_main`, which waits 200 ms before SIGKILL.
+    pub fn watchdog_helper(&self) -> PathBuf {
+        let helper = self.dir.path().join("bin").join("watchdog");
+        test_program(&helper, "automatic_proxy::tests::fake_watchdog_main");
+        helper
+    }
+
+    /// Makes `open` fail from now on, as when no browser can be started.
+    pub fn break_open(&self) {
+        let open = self.dir.path().join("opener").join("open");
+        let draft = open.with_extension("tmp");
+        fs::write(&draft, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&draft, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::rename(&draft, open).unwrap();
     }
 
     /// `PATH` for the app's `open`: finds the recording one.
@@ -376,6 +386,28 @@ impl Fixture {
             .map(|text| text.lines().count())
             .unwrap_or(0)
     }
+}
+
+/// Writes an executable script at `path` that runs only the test `test` of this test binary,
+/// with the script's arguments after `--`.
+///
+/// The app starts its programs with a cleared environment. Under a coverage run the script
+/// keeps `LLVM_PROFILE_FILE`, so the profile of a test that exits normally lands next to the
+/// others instead of in the current folder.
+pub fn test_program(path: &Path, test: &str) {
+    let exe = std::env::current_exe().expect("test binary");
+    let profile = std::env::var("LLVM_PROFILE_FILE")
+        .map(|file| format!("LLVM_PROFILE_FILE='{file}' "))
+        .unwrap_or_default();
+    fs::write(
+        path,
+        format!(
+            "#!/bin/sh\n{profile}exec '{}' --exact {test} --nocapture --test-threads=1 -- \"$@\"\n",
+            exe.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 /// Whether a process with this pid exists.

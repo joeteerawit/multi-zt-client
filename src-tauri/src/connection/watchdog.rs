@@ -229,6 +229,14 @@ fn end(pids: &BTreeSet<i32>, grace: Duration) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::automatic_proxy::fake_networksetup::FakeNetworksetup;
+    use crate::connection::fake_cloudflared::Fixture;
+
+    const LONG: Duration = Duration::from_secs(60);
+
+    fn sleeper() -> Child {
+        Command::new("/bin/sleep").arg("60").spawn().unwrap()
+    }
 
     fn exits_within(child: &mut Child, limit: Duration) -> bool {
         let deadline = Instant::now() + limit;
@@ -274,5 +282,108 @@ mod tests {
         );
 
         assert!(exits_within(&mut stubborn, Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn skips_lines_it_does_not_understand() {
+        let mut listed = sleeper();
+
+        serve(
+            format!("hello\n+\n+x\n*{}\n+{}\n", listed.id(), listed.id()).as_bytes(),
+            Duration::from_millis(300),
+        );
+
+        assert!(exits_within(&mut listed, LONG));
+    }
+
+    #[test]
+    fn the_app_side_tells_the_helper_what_to_end() {
+        let fixture = Fixture::new();
+        let watchdog = Watchdog::start(fixture.watchdog_helper()).unwrap();
+        let mut watched = sleeper();
+        let mut forgotten = sleeper();
+        watchdog.watch(watched.id());
+        watchdog.watch(forgotten.id());
+        watchdog.forget(forgotten.id());
+
+        watchdog.finish();
+
+        assert!(exits_within(&mut watched, LONG));
+        assert!(!exits_within(&mut forgotten, Duration::from_millis(300)));
+        forgotten.kill().unwrap();
+        forgotten.wait().unwrap();
+    }
+
+    #[test]
+    fn a_helper_that_died_is_started_again_and_told_every_process() {
+        let fixture = Fixture::new();
+        let watchdog = Watchdog::start(fixture.watchdog_helper()).unwrap();
+        let mut early = sleeper();
+        watchdog.watch(early.id());
+        // Killed on its own, for example in Activity Monitor: it ends nothing.
+        {
+            let mut state = watchdog.state.lock().unwrap();
+            let (helper, _) = state.helper.as_mut().unwrap();
+            helper.kill().unwrap();
+            helper.wait().unwrap();
+        }
+        assert!(!exits_within(&mut early, Duration::from_millis(300)));
+
+        let mut late = sleeper();
+        watchdog.watch(late.id());
+        // Dropping the app's side closes the new helper's input, as the app's end does.
+        drop(watchdog);
+
+        assert!(exits_within(&mut early, LONG), "told again");
+        assert!(exits_within(&mut late, LONG));
+    }
+
+    #[test]
+    fn restores_the_automatic_proxy_it_was_told_about_at_end_of_file() {
+        const THEIRS: &str = "http://wpad.acme.example/proxy.pac";
+        const OURS: &str = "http://127.0.0.1:45999/proxy.pac?v=1";
+        let fake = FakeNetworksetup::default();
+        fake.set_auto("Wi-Fi", THEIRS, false);
+        let data = tempfile::tempdir().unwrap();
+        let backup = data.path().join("previous-proxy.json");
+        previous::apply(
+            &fake.networksetup(),
+            &Backup::new(backup.clone()),
+            "http://127.0.0.1:45999/proxy.pac",
+            OURS,
+        )
+        .unwrap();
+        assert_eq!(fake.auto("Wi-Fi"), (Some(OURS.into()), true));
+
+        serve(
+            format!(
+                "networksetup {}\nrestore {}\n",
+                fake.program().display(),
+                backup.display()
+            )
+            .as_bytes(),
+            Duration::from_millis(300),
+        );
+
+        assert_eq!(fake.auto("Wi-Fi"), (Some(THEIRS.into()), false));
+        assert!(!backup.exists());
+    }
+
+    #[test]
+    fn without_the_file_of_earlier_settings_nothing_is_changed() {
+        let fake = FakeNetworksetup::default();
+        let data = tempfile::tempdir().unwrap();
+
+        serve(
+            format!(
+                "networksetup {}\nrestore {}\n",
+                fake.program().display(),
+                data.path().join("previous-proxy.json").display()
+            )
+            .as_bytes(),
+            Duration::from_millis(300),
+        );
+
+        assert_eq!(fake.changes(), Vec::<String>::new());
     }
 }
