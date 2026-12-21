@@ -1542,4 +1542,4 @@ fn end_session(inner: &mut Inner, notices: &mut Notices, organization_id: &str) 
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

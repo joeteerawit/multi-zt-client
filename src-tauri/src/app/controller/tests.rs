@@ -8,19 +8,19 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::automatic_proxy::fake_networksetup::FakeNetworksetup;
-use crate::connection::fake_cloudflared::{Fixture, capture_log};
+use crate::connection::fake_cloudflared::{Fixture, alive, capture_log};
 use crate::update::fake::{Answer, Fake};
 
-const LONG: Duration = Duration::from_secs(60);
+pub(crate) const LONG: Duration = Duration::from_secs(60);
 
-struct Case {
-    fixture: Fixture,
-    networksetup: FakeNetworksetup,
+pub(crate) struct Case {
+    pub(crate) fixture: Fixture,
+    pub(crate) networksetup: FakeNetworksetup,
     notices: Arc<Mutex<Vec<Notice>>>,
 }
 
 impl Case {
-    fn new() -> Case {
+    pub(crate) fn new() -> Case {
         capture_log();
         Case {
             fixture: Fixture::new(),
@@ -29,7 +29,7 @@ impl Case {
         }
     }
 
-    fn data_dir(&self) -> PathBuf {
+    pub(crate) fn data_dir(&self) -> PathBuf {
         self.fixture.dir.path().join("data")
     }
 
@@ -38,6 +38,16 @@ impl Case {
     }
 
     fn controller_with(&self, updates: update::Config) -> Controller {
+        let notices = self.notices.clone();
+        Controller::start(
+            self.config(updates),
+            Arc::new(move |notice| notices.lock().unwrap().push(notice)),
+        )
+        .unwrap()
+    }
+
+    /// The fakes, short waits and no automatic expiry check.
+    pub(crate) fn config(&self, updates: update::Config) -> Config {
         let mut config = Config::new(
             self.data_dir(),
             self.fixture.cloudflared.clone(),
@@ -56,15 +66,10 @@ impl Case {
         config.forward_timeout = Duration::from_secs(2);
         config.tick_interval = None;
         config.updates = updates;
-        let notices = self.notices.clone();
-        Controller::start(
-            config,
-            Arc::new(move |notice| notices.lock().unwrap().push(notice)),
-        )
-        .unwrap()
+        config
     }
 
-    fn home(&self, organization_id: &str) -> PathBuf {
+    pub(crate) fn home(&self, organization_id: &str) -> PathBuf {
         self.data_dir().join("organizations").join(organization_id)
     }
 
@@ -78,7 +83,7 @@ impl Case {
     }
 }
 
-fn draft(names: &[&str]) -> OrganizationDraft {
+pub(crate) fn draft(names: &[&str]) -> OrganizationDraft {
     OrganizationDraft {
         name: "Acme".into(),
         connections: names
@@ -97,7 +102,7 @@ fn draft(names: &[&str]) -> OrganizationDraft {
     }
 }
 
-fn wait(controller: &Controller, what: &str, done: impl Fn(&View) -> bool) -> View {
+pub(crate) fn wait(controller: &Controller, what: &str, done: impl Fn(&View) -> bool) -> View {
     let deadline = Instant::now() + LONG;
     loop {
         let view = controller.view();
@@ -109,7 +114,7 @@ fn wait(controller: &Controller, what: &str, done: impl Fn(&View) -> bool) -> Vi
     }
 }
 
-fn state(view: &View, index: usize) -> ConnectionState {
+pub(crate) fn state(view: &View, index: usize) -> ConnectionState {
     view.organizations[0].connections[index].state
 }
 
@@ -439,14 +444,14 @@ fn switching_on_needs_an_active_session() {
     controller.stop_all();
 }
 
-fn web(name: &str, url: &str) -> Service {
+pub(crate) fn web(name: &str, url: &str) -> Service {
     Service::WebApp {
         name: name.into(),
         url: url.into(),
     }
 }
 
-fn database(name: &str, local_port: u16) -> Service {
+pub(crate) fn database(name: &str, local_port: u16) -> Service {
     Service::Database {
         name: name.into(),
         host: "orders-db.nonprod.acme.example".into(),
@@ -470,7 +475,7 @@ fn fields(refusal: &Refusal) -> Vec<Field> {
         .collect()
 }
 
-fn listening(port: u16) -> bool {
+pub(crate) fn listening(port: u16) -> bool {
     std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
 }
 
@@ -856,7 +861,7 @@ fn pac_at(url: &str) -> String {
     answer
 }
 
-fn updates_from(fake: Arc<Fake>) -> update::Config {
+pub(crate) fn updates_from(fake: Arc<Fake>) -> update::Config {
     let mut config = update::Config::new(Ok(fake));
     config.timing.poll = Duration::from_millis(5);
     config
@@ -883,7 +888,7 @@ fn ready_to_update(case: &Case, install: Result<(), String>) -> (Controller, Arc
 }
 
 /// The fake cloudflared processes that ever started for an Organization and still run.
-fn running_cloudflared(case: &Case, organization_id: &str) -> Vec<i32> {
+pub(crate) fn running_cloudflared(case: &Case, organization_id: &str) -> Vec<i32> {
     fs::read_to_string(case.home(organization_id).join("fake-started"))
         .unwrap_or_default()
         .lines()
@@ -952,4 +957,391 @@ fn an_installed_update_stops_everything_before_the_restart() {
         !probe::port_in_use(pac_port),
         "the PAC port is free for the new version"
     );
+}
+
+/// Makes a folder read-only until dropped, so nothing can be saved in it.
+struct ReadOnly(PathBuf);
+
+impl ReadOnly {
+    fn new(dir: PathBuf) -> ReadOnly {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+        ReadOnly(dir)
+    }
+}
+
+impl Drop for ReadOnly {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+    }
+}
+
+/// A saved Connection as the window shows it: name, local port, switch and Services.
+type SavedConnection = (String, u16, bool, Vec<Service>);
+
+/// What the person sees of the saved Organizations, without the running state.
+fn saved_view(controller: &Controller) -> Vec<(String, Vec<SavedConnection>)> {
+    controller
+        .view()
+        .organizations
+        .into_iter()
+        .map(|organization| {
+            let connections = organization
+                .connections
+                .into_iter()
+                .map(|c| (c.name, c.local_port, c.on, c.services))
+                .collect();
+            (organization.name, connections)
+        })
+        .collect()
+}
+
+fn could_not_save(result: Result<impl std::fmt::Debug, Refusal>) {
+    let refusal = result.unwrap_err();
+    let message = refusal.message.unwrap_or_default();
+    assert!(message.starts_with("Could not save: "), "{message}");
+}
+
+#[test]
+fn a_change_that_cannot_be_saved_is_not_kept() {
+    let case = Case::new();
+    let controller = case.controller();
+    let id = add_and_sign_in(&case, &controller, &["Nonprod"], "jwt");
+    let nonprod = controller.view().organizations[0].connections[0].clone();
+    let prod_draft = draft(&["Prod"]).connections.remove(0);
+    let prod = controller.add_connection(&id, prod_draft.clone()).unwrap();
+    controller
+        .add_service(
+            &nonprod.id,
+            web("Grafana", "https://grafana.nonprod.acme.example"),
+        )
+        .unwrap();
+    let file = case.data_dir().join("organizations.json");
+    let (saved, shown) = (fs::read(&file).unwrap(), saved_view(&controller));
+
+    let read_only = ReadOnly::new(case.data_dir());
+    could_not_save(controller.rename_organization(&id, "Acme Labs"));
+    could_not_save(controller.add_connection(&id, draft(&["Labs"]).connections.remove(0)));
+    let mut renamed = prod_draft;
+    renamed.name = "Prod EU".into();
+    could_not_save(controller.update_connection(&id, &prod, renamed));
+    could_not_save(controller.remove_connection(&id, &prod));
+    could_not_save(controller.set_connection_on(&nonprod.id, false));
+    could_not_save(controller.add_service(&nonprod.id, database("Orders", Fixture::port())));
+    could_not_save(controller.update_service(
+        &nonprod.id,
+        0,
+        "Grafana",
+        web("Grafana EU", "https://grafana-eu.nonprod.acme.example"),
+    ));
+    could_not_save(controller.remove_service(&nonprod.id, 0, "Grafana"));
+    could_not_save(controller.remove_organization(&id));
+
+    assert_eq!(
+        saved_view(&controller),
+        shown,
+        "the window shows what is saved"
+    );
+    assert_eq!(fs::read(&file).unwrap(), saved);
+    assert!(
+        listening(nonprod.local_port),
+        "the refused switch-off did nothing"
+    );
+    assert!(case.home(&id).exists());
+
+    drop(read_only);
+    controller.rename_organization(&id, "Acme Labs").unwrap();
+    assert!(fs::read_to_string(&file).unwrap().contains("Acme Labs"));
+    controller.stop_all();
+}
+
+#[test]
+fn a_saved_file_that_cannot_be_read_is_never_overwritten() {
+    use std::os::unix::fs::PermissionsExt;
+    let case = Case::new();
+    fs::create_dir_all(case.data_dir()).unwrap();
+    let file = case.data_dir().join("organizations.json");
+    let saved = r#"{"version": 1, "organizations": []}"#;
+    fs::write(&file, saved).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let controller = case.controller();
+
+    let problem = controller.view().storage_problem.unwrap_or_default();
+    assert!(
+        problem.ends_with("Nothing is saved until the file is fixed or removed."),
+        "{problem}"
+    );
+    let refusal = controller
+        .add_organization(draft(&["Nonprod"]))
+        .unwrap_err();
+    let message = refusal.message.unwrap_or_default();
+    assert!(message.contains("so it is not overwritten"), "{message}");
+    assert!(controller.view().organizations.is_empty());
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), saved);
+    controller.stop_all();
+}
+
+#[test]
+fn a_damaged_saved_file_is_kept_aside_and_named() {
+    let case = Case::new();
+    fs::create_dir_all(case.data_dir()).unwrap();
+    fs::write(case.data_dir().join("organizations.json"), "{ not json").unwrap();
+
+    let controller = case.controller();
+
+    let problem = controller.view().storage_problem.unwrap_or_default();
+    let kept = fs::read_dir(case.data_dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().contains("organizations.damaged-"))
+        .expect("kept aside");
+    assert!(
+        problem.contains(&format!("The file was kept as {}.", kept.display())),
+        "{problem}"
+    );
+    assert_eq!(fs::read_to_string(kept).unwrap(), "{ not json");
+    // The next change saves a new file and leaves the damaged one alone.
+    controller.add_organization(draft(&["Nonprod"])).unwrap();
+    assert!(case.data_dir().join("organizations.json").exists());
+    controller.stop_all();
+}
+
+#[test]
+fn a_browser_that_does_not_open_ends_the_sign_in_with_why() {
+    let case = Case::new();
+    case.fixture.break_open();
+    let controller = case.controller();
+
+    controller.add_organization(draft(&["Nonprod"])).unwrap();
+
+    let view = wait(&controller, "sign-in failed", |v| {
+        v.organizations[0].sign_in_error.is_some()
+    });
+    let acme = &view.organizations[0];
+    assert_eq!(
+        acme.sign_in_error.as_deref(),
+        Some("The browser did not open: open exited with exit status: 1.")
+    );
+    assert_eq!(acme.session, Session::SignedOut);
+    assert_eq!(state(&view, 0), ConnectionState::Off);
+    controller.stop_all();
+}
+
+#[test]
+fn open_says_when_the_browser_does_not_open() {
+    let case = Case::new();
+    let controller = case.controller();
+    add_and_sign_in(&case, &controller, &["Nonprod"], "jwt");
+    let nonprod = controller.view().organizations[0].connections[0].id.clone();
+    controller
+        .add_service(
+            &nonprod,
+            web("Grafana", "https://grafana.nonprod.acme.example"),
+        )
+        .unwrap();
+    case.fixture.break_open();
+
+    let refusal = controller.open_service(&nonprod, 0, "Grafana").unwrap_err();
+
+    assert_eq!(
+        refusal.message.as_deref(),
+        Some("The browser did not open: open exited with exit status: 1.")
+    );
+    controller.stop_all();
+}
+
+#[test]
+fn a_sign_in_nobody_finishes_gives_up() {
+    let case = Case::new();
+    let mut config = case.config(update::Config::blocked("Updates are not tested here."));
+    // The fake waits for an approval that never comes.
+    config.sign_in_timeout = Duration::from_secs(1);
+    let controller = Controller::start(config, Arc::new(|_| {})).unwrap();
+
+    controller.add_organization(draft(&["Nonprod"])).unwrap();
+
+    let view = wait(&controller, "gave up", |v| {
+        v.organizations[0].sign_in_error.is_some()
+    });
+    assert_eq!(
+        view.organizations[0].sign_in_error.as_deref(),
+        Some("The sign-in did not finish in time. Try again.")
+    );
+    assert_eq!(view.organizations[0].session, Session::SignedOut);
+    assert_eq!(case.fixture.opened().len(), 1, "opened once, not again");
+    controller.stop_all();
+}
+
+#[test]
+fn a_taken_port_or_a_cloudflared_that_keeps_exiting_is_shown() {
+    let case = Case::new();
+    let controller = case.controller();
+    let id = add_and_sign_in(&case, &controller, &["Nonprod"], "jwt");
+    let connection = controller.view().organizations[0].connections[0].clone();
+    let port = connection.local_port;
+    controller.set_connection_on(&connection.id, false).unwrap();
+    wait(&controller, "stopped", |_| !listening(port));
+
+    let taken = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    controller.set_connection_on(&connection.id, true).unwrap();
+    let view = wait(&controller, "port in use", |v| {
+        state(v, 0) == ConnectionState::PortInUse
+    });
+    assert_eq!(
+        view.organizations[0].connections[0].reason,
+        Some(format!("Port {port} is in use by another app."))
+    );
+    drop(taken);
+
+    fs::write(case.home(&id).join("fake-exit"), "").unwrap();
+    controller.set_connection_on(&connection.id, false).unwrap();
+    controller.set_connection_on(&connection.id, true).unwrap();
+    let view = wait(&controller, "failed", |v| {
+        state(v, 0) == ConnectionState::Failed
+    });
+    assert_eq!(
+        view.organizations[0].connections[0].reason.as_deref(),
+        Some(r#"cloudflared: Error on Websocket listener error="fake: cannot start""#)
+    );
+    assert_eq!(view.organizations[0].session, Session::Active);
+    controller.stop_all();
+}
+
+#[test]
+fn the_session_follows_its_tokens_without_a_click() {
+    let case = Case::new();
+    let mut config = case.config(update::Config::blocked("Updates are not tested here."));
+    config.tick_interval = Some(Duration::from_millis(100));
+    let notices = case.notices.clone();
+    let controller = Controller::start(
+        config,
+        Arc::new(move |notice| notices.lock().unwrap().push(notice)),
+    )
+    .unwrap();
+    let id = add_and_sign_in(&case, &controller, &["Nonprod"], "none");
+    let expires_at = controller.view().organizations[0].expires_at.unwrap();
+    let token = Fixture::app_token(&case.home(&id), "connect-nonprod.acme.example");
+    let write_token = |exp: u64| {
+        let draft = token.with_extension("tmp");
+        fs::write(
+            &draft,
+            crate::organization::home::tests::jwt(exp, "sam@acme.example"),
+        )
+        .unwrap();
+        fs::rename(&draft, &token).unwrap();
+    };
+
+    // cloudflared renewed the token: the window shows the new end.
+    write_token(expires_at + 3600);
+    wait(&controller, "renewed", |v| {
+        v.organizations[0].expires_at == Some(expires_at + 3600)
+    });
+    assert_eq!(controller.view().organizations[0].session, Session::Active);
+
+    write_token(1);
+    let view = wait(&controller, "ended", |v| {
+        v.organizations[0].session == Session::Ended
+    });
+    assert_eq!(state(&view, 0), ConnectionState::Off);
+    assert_eq!(case.ended_notices(), 1);
+    controller.stop_all();
+}
+
+#[test]
+fn a_saved_file_with_used_ports_is_never_suggested_again() {
+    let case = Case::new();
+    fs::create_dir_all(case.data_dir()).unwrap();
+    // Written as an earlier start saved it: 41001 is the first port the Add sheet offers.
+    let saved = r#"{"version": 1, "organizations": [{"id": "o1", "name": "Acme", "connections": [
+      {"id": "c1", "name": "Nonprod", "hostname": "connect-nonprod.acme.example",
+       "localPort": 41001, "addressPatterns": ["*.nonprod.acme.example"], "on": false,
+       "services": [{"kind": "database", "name": "Orders", "host": "orders.nonprod.acme.example",
+                     "port": 5432, "localPort": 41002}]}]}]}"#;
+    fs::write(case.data_dir().join("organizations.json"), saved).unwrap();
+    let controller = case.controller();
+
+    let port = controller.suggest_port();
+
+    assert!(port > 41002, "{port}");
+}
+
+#[test]
+fn a_sign_in_keeps_its_connection_until_it_ends() {
+    let case = Case::new();
+    let controller = case.controller();
+    let id = controller
+        .add_organization(draft(&["Nonprod", "Prod"]))
+        .unwrap();
+    wait(&controller, "sign-in page", |v| {
+        v.organizations[0].sign_in_link_opened
+    });
+    let nonprod = controller.view().organizations[0].connections[0].clone();
+    let edit = ConnectionDraft {
+        name: "Nonprod EU".into(),
+        hostname: nonprod.hostname.clone(),
+        local_port: u32::from(nonprod.local_port),
+        address_patterns: nonprod.address_patterns.clone(),
+        services: vec![],
+    };
+
+    for refusal in [
+        controller
+            .update_connection(&id, &nonprod.id, edit)
+            .unwrap_err(),
+        controller.remove_connection(&id, &nonprod.id).unwrap_err(),
+    ] {
+        assert_eq!(
+            refusal.message.as_deref(),
+            Some("Finish or cancel the sign-in first.")
+        );
+    }
+
+    // Switching it off is the other way to cancel.
+    controller.set_connection_on(&nonprod.id, false).unwrap();
+    let view = wait(&controller, "cancelled", |v| {
+        state(v, 0) == ConnectionState::Off
+    });
+    assert_eq!(view.organizations[0].session, Session::SignedOut);
+    assert_eq!(view.organizations[0].sign_in_connection_id, None);
+    controller.stop_all();
+}
+
+#[test]
+fn the_watchdog_helper_ends_cloudflared_and_restores_the_proxy_if_the_app_cannot() {
+    let case = Case::new();
+    let watchdog = Arc::new(Watchdog::start(case.fixture.watchdog_helper()).unwrap());
+    let mut config = case.config(update::Config::blocked("Updates are not tested here."));
+    config.watchdog = Some(watchdog.clone());
+    let controller = Controller::start(config, Arc::new(|_| {})).unwrap();
+    let id = add_and_sign_in(&case, &controller, &["Nonprod"], "jwt");
+    controller.set_automatic_proxy(true).unwrap();
+    wait(&controller, "proxy set", |v| {
+        v.automatic_proxy.status.active
+    });
+    let first = running_cloudflared(&case, &id);
+    assert_eq!(first.len(), 1);
+
+    // As when the app is gone: the helper's input closes before the app stopped anything.
+    watchdog.finish();
+
+    assert!(
+        !case.networksetup.auto("Wi-Fi").1,
+        "the helper put the earlier setting back"
+    );
+    // Gone once the supervisor has reaped it; until then it is a zombie that still counts.
+    wait(&controller, "ended by the helper", |_| {
+        first.iter().all(|pid| !alive(*pid as u32))
+    });
+
+    // The app is still here: its Connection comes back, watched by a new helper.
+    wait(&controller, "on again", |v| {
+        state(v, 0) == ConnectionState::On && Fixture::starts(&case.home(&id)) >= 2
+    });
+    let second = running_cloudflared(&case, &id);
+    assert_eq!(second.len(), 1);
+    controller.quit();
+    assert!(second.iter().all(|pid| !alive(*pid as u32)));
 }
