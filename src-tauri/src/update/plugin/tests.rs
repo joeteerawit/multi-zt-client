@@ -422,3 +422,93 @@ fn a_debug_build_checks_only_where_the_variable_points() {
         "http://127.0.0.1:8123/latest.json"
     );
 }
+
+#[test]
+fn a_package_that_cannot_be_fetched_is_tried_again_later() {
+    let installed = Installed::new();
+    // Nothing listens on a port that was just closed.
+    let closed = {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let missing = Server::start(|base| {
+        let url = base.join(PACKAGE_PATH).unwrap();
+        vec![("/latest.json", manifest("0.2.0", &url, SIGNATURE))]
+    });
+    let offline = Server::start(|_| {
+        let url = Url::parse(&format!("http://127.0.0.1:{closed}{PACKAGE_PATH}")).unwrap();
+        vec![("/latest.json", manifest("0.2.0", &url, SIGNATURE))]
+    });
+
+    let failure = failed(found(&missing, &installed).download());
+    assert!(
+        failure
+            .message
+            .starts_with("Version 0.2.0 could not be downloaded (")
+            && failure.message.contains("404"),
+        "{failure:?}"
+    );
+    assert!(failure.unreachable);
+
+    let failure = failed(found(&offline, &installed).download());
+    assert_eq!(
+        failure.message,
+        "Version 0.2.0 could not be downloaded: GitHub could not be reached."
+    );
+    assert!(failure.unreachable);
+    assert_eq!(installed.version(), "#!/bin/sh\necho 0.1.0\n");
+}
+
+#[test]
+fn a_download_that_stalls_is_given_up_and_tried_again_later() {
+    let server = release("0.2.0", SIGNATURE, Reply::Silent);
+    let installed = Installed::new();
+    let app = app();
+    // The server never answers, so any limit is reached; a short one keeps the test short.
+    let limits = Limits {
+        download_time: Duration::from_secs(1),
+        ..limits()
+    };
+    let source = PluginSource::new(
+        app.handle(),
+        Some(server.url("/latest.json")),
+        installed.binary(),
+        limits,
+    )
+    .unwrap();
+    let release = source.check().unwrap().expect("a newer release");
+
+    let failure = failed(release.download());
+
+    assert_eq!(
+        failure.message,
+        "Version 0.2.0 could not be downloaded in time."
+    );
+    assert!(failure.unreachable);
+}
+
+#[test]
+fn long_notes_are_cut_and_the_release_page_has_the_rest() {
+    // Three bytes a character, so a cut by bytes would split one.
+    let notes = "€".repeat(MAX_NOTES + 10);
+    let server = Server::start(|base| {
+        let url = base.join(PACKAGE_PATH).unwrap();
+        let manifest = serde_json::json!({
+            "version": "0.2.0",
+            "notes": notes,
+            "platforms": {
+                "darwin-aarch64": { "signature": SIGNATURE.trim(), "url": url.as_str() }
+            }
+        });
+        vec![(
+            "/latest.json",
+            Reply::Body(manifest.to_string().into_bytes()),
+        )]
+    });
+    let installed = Installed::new();
+
+    let shown = found(&server, &installed).notes();
+
+    assert_eq!(shown.chars().count(), MAX_NOTES + 1);
+    assert!(shown.ends_with("€…"), "{}", &shown[shown.len() - 12..]);
+}
