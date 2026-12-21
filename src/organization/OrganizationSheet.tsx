@@ -40,7 +40,12 @@ export function OrganizationSheet({
 
   useEffect(() => {
     if (!editing) {
-      backend.suggestPort().then((port) => setFirst((form) => ({ ...form, port: String(port) })));
+      // Only into an empty field: the person may have typed a port meanwhile.
+      backend
+        .suggestPort()
+        .then((port) =>
+          setFirst((form) => (form.port === "" ? { ...form, port: String(port) } : form)),
+        );
     }
   }, [editing]);
 

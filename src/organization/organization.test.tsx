@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../app/App";
 import { connection, fakeApp, organization, refusal, view } from "../test/backend";
@@ -150,6 +150,23 @@ describe("Add Organization", () => {
     expect(within(dialog).getByRole("button", { name: "Add and Sign In" })).toHaveProperty(
       "disabled",
       false,
+    );
+  });
+
+  test("a port typed before the suggestion arrives is kept", async () => {
+    let suggest: (port: number) => void = () => {};
+    fakeApp(view(), {
+      suggest_port: () => new Promise<number>((resolve) => (suggest = resolve)),
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Add organization" }));
+    const dialog = sheet("Add Organization");
+    await user.type(group("First Connection", dialog).getByLabelText("Local port"), "42000");
+    await act(async () => suggest(41002));
+    expect(group("First Connection", dialog).getByLabelText("Local port")).toHaveProperty(
+      "value",
+      "42000",
     );
   });
 

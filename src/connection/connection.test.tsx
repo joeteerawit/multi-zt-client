@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../app/App";
 import { connection, fakeApp, organization, refusal, view } from "../test/backend";
@@ -92,6 +92,17 @@ describe("Add Connection", () => {
     expect((await fields.findByRole("alert")).textContent).toBe("Port 41002 is in use by another app.");
     expect(fields.getByLabelText("Local port").getAttribute("aria-invalid")).toBe("true");
     expect(group("Addresses", dialog).queryByRole("alert")).toBeNull();
+  });
+
+  test("a port typed before the suggestion arrives is kept", async () => {
+    let suggest: (port: number) => void = () => {};
+    fakeApp(saved, { suggest_port: () => new Promise<number>((resolve) => (suggest = resolve)) });
+    const user = await openOrganization();
+    await user.click(screen.getByRole("button", { name: "Add connection" }));
+    const dialog = sheet("Add Connection to Acme");
+    await user.type(within(dialog).getByLabelText("Local port"), "42000");
+    await act(async () => suggest(41002));
+    expect(within(dialog).getByLabelText("Local port")).toHaveProperty("value", "42000");
   });
 
   test("Cancel changes nothing", async () => {
