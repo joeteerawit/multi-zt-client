@@ -32,6 +32,37 @@ runtime against a local HTTP server, with a package signed by a throwaway key
 (`src-tauri/src/update/fixtures/`), and the update schedule against a fake source and a fake wall
 clock.
 
+## Whole-app tests
+
+```sh
+make e2e                 # builds, then runs e2e/*.test.ts; E2E_SKIP_BUILD=1 reuses the builds
+make e2e-release-check   # proves none of it is in a release build
+```
+
+`make e2e` (macOS only) builds the app with the `e2e` feature into `$CARGO_TARGET_DIR/e2e`
+(`e2e/build.sh`): a debug build with its own bundle identifier (`e2e/tauri.e2e.json`), so it never
+meets an installed copy's single-instance lock or data, and a newer build (999.0.0) as an
+updater package signed with a throwaway key made there. The tests then start the real app and
+use it through its windows, by role and label, with the WebDriver server that
+[`tauri-plugin-wdio-webdriver`](https://crates.io/crates/tauri-plugin-wdio-webdriver) embeds
+in the `e2e` build; `e2e/lib/webdriver.ts` is a small client for it. Clicks and keys are events
+in the page: the mouse does not move, and the app does not take the focus when it starts.
+
+Each test gets a temporary folder with its own `HOME`, a copy of the app, and fakes the debug
+build runs instead of the real programs: `MZTC_CLOUDFLARED` (`e2e/fakes/cloudflared.ts`, a
+SOCKS5 proxy to local servers that signs in when the app opens its link), `MZTC_NETWORKSETUP`
+(`e2e/fakes/networksetup.sh`) and an `open` first on `PATH` that only records the link. A release
+build ignores both variables, like `MZTC_UPDATE_ENDPOINT`. The app runs under `sandbox-exec`,
+which may not run the real `networksetup`, `open`, `pbcopy`, `osascript` or `security`, may not
+write to the installed app's data, `~/Library/LaunchAgents`, `~/Library/Keychains` or
+`/Applications`, may not read `.keys/`, and reaches only loopback. A failed test saves a
+screenshot of the app's window (the webview only), its text and the logs under
+`$CARGO_TARGET_DIR/e2e/artifacts` (or `E2E_ARTIFACTS`).
+
+`make e2e-release-check` checks that the plugin is not in the dependency tree without the
+feature, that a release build with the feature does not compile, and that a release binary has
+no WebDriver server and none of the `MZTC_*` names. It makes a full release build.
+
 `npm run tauri build` makes `Multi ZT Client.app` and a `.dmg` in `src-tauri/target/release/bundle/`,
 both with an ad-hoc signature. Add `CI=true` to make the disk image without driving the Finder,
 for example over SSH.
@@ -166,9 +197,11 @@ src-tauri/               Tauri app (Rust)
   src/automatic_proxy/   Automatic Proxy: PAC file and server, networksetup, restore
   src/profile/           Profile parser and the version 1 sample
   src/update/            Updates: the daily check, the updater plugin, where the app runs
+  src/app/programs.rs    the cloudflared and networksetup it runs; fakes in a debug build
   examples/verify_update.rs  checks a package's signature for make release and make publish
   cloudflared.env        the pinned cloudflared release
-Makefile                 make check, make release, make publish
+e2e/                     whole-app tests: build.sh, run.sh, release-check.sh, fakes/, lib/
+Makefile                 make check, make e2e, make release, make publish
 CHANGELOG.md             what changed, for the people who use the app
 scripts/
   fetch-cloudflared.sh   downloads and checks the pinned cloudflared

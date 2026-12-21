@@ -4,6 +4,7 @@ pub mod commands;
 pub mod controller;
 pub mod log_file;
 pub mod menu_bar;
+pub mod programs;
 pub mod storage;
 
 use std::ffi::OsString;
@@ -15,28 +16,36 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Builder, Emitter, Manager, RunEvent, Runtime, Window, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
-use crate::automatic_proxy::networksetup::Networksetup;
-use crate::connection::cloudflared::Cloudflared;
 use crate::connection::watchdog::Watchdog;
 use crate::update;
 use controller::{Config, Controller, Notice};
 
 pub const MAIN: &str = "main";
 
+#[cfg(all(feature = "e2e", not(debug_assertions)))]
+compile_error!("the e2e feature is for debug builds only: it adds a WebDriver server");
+
 pub fn run() {
-    let app = with_app(
-        tauri::Builder::default()
-            // First, so a second start only shows the window of the first.
-            .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-                show_main(app)
-            })),
-    )
-    .setup(|app| {
-        setup(app.handle())?;
-        Ok(())
-    })
-    .build(tauri::generate_context!())
-    .expect("error while building the app");
+    let builder = tauri::Builder::default()
+        // First, so a second start only shows the window of the first.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            show_main(app)
+        }));
+    // The whole-app tests (`make e2e`) drive the windows through an embedded WebDriver server.
+    // It is compiled in only with the `e2e` feature, and listens only while
+    // TAURI_WEBDRIVER_PORT is set.
+    // The app under test does not take the focus from the app in front when it starts.
+    #[cfg(feature = "e2e")]
+    let builder = builder
+        .plugin(tauri_plugin_wdio_webdriver::init())
+        .activate_ignoring_other_apps(false);
+    let app = with_app(builder)
+        .setup(|app| {
+            setup(app.handle())?;
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building the app");
 
     let stopped = AtomicBool::new(false);
     app.run(move |app, event| match event {
@@ -127,7 +136,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
     log::info!("Multi ZT Client {} starting", app.package_info().version);
 
-    let cloudflared = Cloudflared::pinned(paths.resource_dir()?.join("cloudflared"));
+    let cloudflared = programs::cloudflared(paths.resource_dir()?.join("cloudflared"));
     let watchdog = match std::env::current_exe().and_then(Watchdog::start) {
         Ok(watchdog) => Some(Arc::new(watchdog)),
         Err(error) => {
@@ -141,7 +150,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         paths.app_data_dir()?,
         cloudflared,
         opener_path,
-        Networksetup::system(),
+        programs::networksetup(),
     );
     config.watchdog = watchdog;
     config.updates = update::Config::new(update::plugin::source(app));
