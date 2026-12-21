@@ -227,4 +227,34 @@ mod tests {
             .contains("no Access application")
         );
     }
+
+    #[test]
+    fn a_network_problem_or_an_unfinished_sign_in_is_said_plainly() {
+        let mut reader = Reader::default();
+        for (output, why) in [
+            (
+                r#"2026-12-20T06:52:15Z ERR failed to connect to origin error="dial tcp 104.16.0.1:443: i/o timeout""#,
+                "Cannot reach connect.acme.example. Check your network.",
+            ),
+            (
+                // A line without a time and a level counts too.
+                r#"failed to connect to origin error="dial tcp: connect: network is unreachable""#,
+                "Cannot reach connect.acme.example. Check your network.",
+            ),
+            (
+                r#"2026-12-20T06:52:15Z ERR failed to connect to origin error="failed to run transfer service: Failed to fetch resource""#,
+                "The sign-in did not finish. Try again.",
+            ),
+        ] {
+            let (line, _) = reader.read(output);
+            let Line::Error(error) = line else {
+                panic!("{line:?}")
+            };
+            assert_eq!(reason(Some(&error), "connect.acme.example", true), why);
+        }
+        assert_eq!(
+            reason(None, "connect.acme.example", false),
+            "cloudflared stopped without saying why."
+        );
+    }
 }

@@ -216,6 +216,27 @@ fn a_sign_in_times_out() {
 }
 
 #[test]
+fn a_cloudflared_that_exits_during_a_sign_in_ends_it_with_why() {
+    let case = Case::new("sign-in-exit");
+    fs::write(case.home.join("fake-exit"), "").unwrap();
+
+    let (handle, events) = case.start(case.sign_in_mode(LONG));
+
+    assert!(events.wait_for(&Event::Stopped, LONG), "{:?}", events.all());
+    let failed: Vec<Event> = events
+        .all()
+        .into_iter()
+        .filter(|event| matches!(event, Event::SignInFailed(_)))
+        .collect();
+    let [Event::SignInFailed(reason)] = failed.as_slice() else {
+        panic!("{:?}", events.all())
+    };
+    assert!(reason.contains("fake: cannot start"), "{reason}");
+    assert_eq!(Fixture::starts(&case.home), 1, "not started again");
+    handle.join();
+}
+
+#[test]
 fn access_denied_after_the_browser_says_so() {
     let case = Case::new("denied");
     fs::write(case.home.join("fake-deny"), "").unwrap();
