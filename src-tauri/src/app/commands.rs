@@ -3,9 +3,10 @@
 
 use std::fs;
 use std::io::{Read, Write};
+use std::path::Path;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 
@@ -246,8 +247,8 @@ const MAX_PROFILE_BYTES: u64 = 256 * 1024;
 /// Asks for a Profile file, reads it and checks it like typed input. The window never sees
 /// the file system: the dialog runs here.
 #[tauri::command]
-pub async fn import_profile(
-    app: AppHandle,
+pub async fn import_profile<R: Runtime>(
+    app: AppHandle<R>,
     controller: State<'_, Controller>,
 ) -> Answer<Option<Imported>> {
     let controller = controller.inner().clone();
@@ -258,41 +259,42 @@ pub async fn import_profile(
             .set_title("Import Profile")
             .add_filter("Profile", &["json"])
             .blocking_pick_file()?;
-        let not_a_profile = |message: String| Imported {
-            organization: None,
-            problems: vec![Problem::new(Field::Profile, message)],
-        };
-        let path = match picked.into_path() {
-            Ok(path) => path,
-            Err(error) => {
-                return Some(not_a_profile(format!(
-                    "The file cannot be opened: {error}."
-                )));
-            }
-        };
-        let mut text = String::new();
-        let read = fs::File::open(&path)
-            .and_then(|file| file.take(MAX_PROFILE_BYTES + 1).read_to_string(&mut text));
-        if let Err(error) = read {
-            return Some(not_a_profile(format!("The file cannot be read: {error}.")));
-        }
-        if text.len() as u64 > MAX_PROFILE_BYTES {
-            return Some(not_a_profile("The file is too big to be a profile.".into()));
-        }
-        match Profile::from_json(&text) {
-            Ok(profile) => {
-                let problems = controller.check_organization(&profile.organization);
-                Some(Imported {
-                    organization: Some(profile.organization),
-                    problems,
-                })
-            }
-            Err(error) => Some(not_a_profile(format!(
-                "This file is not a profile: {error}."
-            ))),
-        }
+        Some(match picked.into_path() {
+            Ok(path) => read_profile(&path, &controller),
+            Err(error) => not_a_profile(format!("The file cannot be opened: {error}.")),
+        })
     })
     .await
+}
+
+fn not_a_profile(message: String) -> Imported {
+    Imported {
+        organization: None,
+        problems: vec![Problem::new(Field::Profile, message)],
+    }
+}
+
+/// The picked file as a Profile, checked like typed input, or why it is not one.
+fn read_profile(path: &Path, controller: &Controller) -> Imported {
+    let mut text = String::new();
+    let read = fs::File::open(path)
+        .and_then(|file| file.take(MAX_PROFILE_BYTES + 1).read_to_string(&mut text));
+    if let Err(error) = read {
+        return not_a_profile(format!("The file cannot be read: {error}."));
+    }
+    if text.len() as u64 > MAX_PROFILE_BYTES {
+        return not_a_profile("The file is too big to be a profile.".into());
+    }
+    match Profile::from_json(&text) {
+        Ok(profile) => {
+            let problems = controller.check_organization(&profile.organization);
+            Imported {
+                organization: Some(profile.organization),
+                problems,
+            }
+        }
+        Err(error) => not_a_profile(format!("This file is not a profile: {error}.")),
+    }
 }
 
 #[derive(Serialize)]
@@ -304,7 +306,7 @@ pub struct Settings {
 }
 
 #[tauri::command]
-pub fn get_settings(app: AppHandle) -> Settings {
+pub fn get_settings<R: Runtime>(app: AppHandle<R>) -> Settings {
     Settings {
         open_at_login: app.autolaunch().is_enabled().unwrap_or(false),
         app_version: app.package_info().version.to_string(),
@@ -313,7 +315,7 @@ pub fn get_settings(app: AppHandle) -> Settings {
 }
 
 #[tauri::command]
-pub fn set_open_at_login(app: AppHandle, enabled: bool) -> Answer<()> {
+pub fn set_open_at_login<R: Runtime>(app: AppHandle<R>, enabled: bool) -> Answer<()> {
     let manager = app.autolaunch();
     let result = if enabled {
         manager.enable()
@@ -326,7 +328,7 @@ pub fn set_open_at_login(app: AppHandle, enabled: bool) -> Answer<()> {
 
 /// Opens the log folder in the Finder.
 #[tauri::command]
-pub fn show_logs(app: AppHandle) -> Answer<()> {
+pub fn show_logs<R: Runtime>(app: AppHandle<R>) -> Answer<()> {
     let dir = app.path().app_log_dir().map_err(refuse)?;
     std::process::Command::new("open")
         .arg(dir)
@@ -361,7 +363,10 @@ pub fn check_for_updates(controller: State<'_, Controller>) -> Answer<()> {
 /// Connection, puts the earlier Automatic Proxy back and starts the new version. If the
 /// install fails, the app keeps running as it was and the refusal says why.
 #[tauri::command]
-pub async fn restart_to_update(app: AppHandle, controller: State<'_, Controller>) -> Answer<()> {
+pub async fn restart_to_update<R: Runtime>(
+    app: AppHandle<R>,
+    controller: State<'_, Controller>,
+) -> Answer<()> {
     let controller = controller.inner().clone();
     blocking(move || controller.install_update_and_quit()).await??;
     super::relaunch(&app);
@@ -370,19 +375,19 @@ pub async fn restart_to_update(app: AppHandle, controller: State<'_, Controller>
 
 /// Restart to Update in the menu bar popover: the window shows the new version's notes first.
 #[tauri::command]
-pub fn review_update(app: AppHandle) {
+pub fn review_update<R: Runtime>(app: AppHandle<R>) {
     super::show_main(&app);
     let _ = app.emit_to(super::MAIN, "review-update", ());
 }
 
 #[tauri::command]
-pub fn show_main_window(app: AppHandle) {
+pub fn show_main_window<R: Runtime>(app: AppHandle<R>) {
     super::show_main(&app);
 }
 
 /// Sizes the menu bar popover to its content, from the popover itself.
 #[tauri::command]
-pub fn fit_menu(app: AppHandle, height: f64) {
+pub fn fit_menu<R: Runtime>(app: AppHandle<R>, height: f64) {
     if let Some(menu) = app.get_webview_window(super::menu_bar::LABEL)
         && (40.0..=900.0).contains(&height)
     {
@@ -400,6 +405,9 @@ pub fn reduce_transparency() -> bool {
 
 /// Quit and Disconnect All: the exit handler stops every Connection first.
 #[tauri::command]
-pub fn quit(app: AppHandle) {
+pub fn quit<R: Runtime>(app: AppHandle<R>) {
     app.exit(0);
 }
+
+#[cfg(test)]
+mod tests;

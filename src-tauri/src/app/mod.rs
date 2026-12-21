@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Builder, Emitter, Manager, RunEvent, Runtime, Window, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::automatic_proxy::networksetup::Networksetup;
@@ -24,11 +24,42 @@ use controller::{Config, Controller, Notice};
 pub const MAIN: &str = "main";
 
 pub fn run() {
-    let app = tauri::Builder::default()
-        // First, so a second start only shows the window of the first.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            show_main(app)
-        }))
+    let app = with_app(
+        tauri::Builder::default()
+            // First, so a second start only shows the window of the first.
+            .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+                show_main(app)
+            })),
+    )
+    .setup(|app| {
+        setup(app.handle())?;
+        Ok(())
+    })
+    .build(tauri::generate_context!())
+    .expect("error while building the app");
+
+    let stopped = AtomicBool::new(false);
+    app.run(move |app, event| match event {
+        RunEvent::Reopen { .. } => show_main(app),
+        // Quit and Disconnect All asks to exit; Cmd-Q and a quit from the Dock end the
+        // event loop directly. Either way every Connection stops and the earlier Automatic
+        // Proxy comes back before the app goes.
+        RunEvent::ExitRequested { .. } | RunEvent::Exit => {
+            if !stopped.swap(true, Ordering::SeqCst)
+                && let Some(controller) = app.try_state::<Controller>()
+            {
+                log::info!("quitting: stopping every connection");
+                controller.quit();
+            }
+        }
+        _ => {}
+    });
+}
+
+/// The plugins, the commands and what the windows do, after the single-instance lock. The
+/// tests build the same app on Tauri's mock runtime.
+fn with_app<R: Runtime>(builder: Builder<R>) -> Builder<R> {
+    builder
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -66,11 +97,7 @@ pub fn run() {
             commands::reduce_transparency,
             commands::quit,
         ])
-        .setup(|app| {
-            setup(app.handle())?;
-            Ok(())
-        })
-        .on_window_event(|window, event| match event {
+        .on_window_event(|window: &Window<R>, event| match event {
             // Closing the window keeps the app and its Connections running.
             WindowEvent::CloseRequested { api, .. } if window.label() == MAIN => {
                 api.prevent_close();
@@ -87,25 +114,6 @@ pub fn run() {
             }
             _ => {}
         })
-        .build(tauri::generate_context!())
-        .expect("error while building the app");
-
-    let stopped = AtomicBool::new(false);
-    app.run(move |app, event| match event {
-        RunEvent::Reopen { .. } => show_main(app),
-        // Quit and Disconnect All asks to exit; Cmd-Q and a quit from the Dock end the
-        // event loop directly. Either way every Connection stops and the earlier Automatic
-        // Proxy comes back before the app goes.
-        RunEvent::ExitRequested { .. } | RunEvent::Exit => {
-            if !stopped.swap(true, Ordering::SeqCst)
-                && let Some(controller) = app.try_state::<Controller>()
-            {
-                log::info!("quitting: stopping every connection");
-                controller.quit();
-            }
-        }
-        _ => {}
-    });
 }
 
 fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
@@ -137,7 +145,17 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     );
     config.watchdog = watchdog;
     config.updates = update::Config::new(update::plugin::source(app));
+    start_controller(app, config)?;
 
+    menu_bar::create(app)?;
+    Ok(())
+}
+
+/// Starts the controller for the commands, tells the windows each time the [`View`] changes
+/// and shows a notification when a Session ends. The tests start it on the mock runtime.
+///
+/// [`View`]: controller::View
+fn start_controller<R: Runtime>(app: &AppHandle<R>, config: Config) -> std::io::Result<()> {
     let handle = app.clone();
     let notify = Arc::new(move |notice: Notice| match notice {
         Notice::Changed => {
@@ -160,8 +178,6 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let controller = Controller::start(config, notify)?;
     app.manage(controller);
     let _ = app.emit("view", app.state::<Controller>().view());
-
-    menu_bar::create(app)?;
     Ok(())
 }
 
@@ -169,7 +185,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 /// stopped: starts the new version and ends this one. The single-instance lock goes first, so
 /// the new process does not take this one for the running app and quit. It is started
 /// directly, not through LaunchServices, so it keeps this process's environment.
-pub fn relaunch(app: &AppHandle) {
+pub fn relaunch<R: Runtime>(app: &AppHandle<R>) {
     tauri_plugin_single_instance::destroy(app);
     let started = tauri::utils::platform::current_exe().and_then(|binary| {
         log::info!("starting the new version: {}", binary.display());
@@ -186,7 +202,7 @@ pub fn relaunch(app: &AppHandle) {
     app.exit(0);
 }
 
-pub fn show_main(app: &AppHandle) {
+pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
     if let Some(menu) = app.get_webview_window(menu_bar::LABEL) {
         let _ = menu.hide();
     }
