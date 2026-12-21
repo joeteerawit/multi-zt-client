@@ -2,21 +2,44 @@
 
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::thread;
 use std::time::{Duration, Instant};
 
 fn local(port: u16) -> SocketAddr {
     SocketAddr::from((Ipv4Addr::LOCALHOST, port))
 }
 
+/// How long a port must stay taken before it counts. macOS cannot start a program and close our
+/// sockets for it in one step, so a cloudflared starting right now can hold a port we just
+/// closed for a moment, about 1 ms.
+const TAKEN: Duration = Duration::from_millis(100);
+
+/// Listens on the port, unless it stays taken.
+pub fn listen(port: u16) -> io::Result<TcpListener> {
+    let deadline = Instant::now() + TAKEN;
+    loop {
+        match TcpListener::bind(local(port)) {
+            Err(error) if error.kind() == io::ErrorKind::AddrInUse && Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            result => return result,
+        }
+    }
+}
+
 /// Whether another program listens on the port, checked before cloudflared starts. Binding
 /// alone misses a program listening on all addresses, because the bind reuses the address,
 /// so a connection attempt checks for that too.
 pub fn port_in_use(port: u16) -> bool {
-    match TcpListener::bind(local(port)) {
-        Err(_) => return true,
-        Ok(listener) => drop(listener),
+    let answers = || TcpStream::connect_timeout(&local(port), Duration::from_millis(200)).is_ok();
+    let deadline = Instant::now() + TAKEN;
+    while answers() || TcpListener::bind(local(port)).is_err() {
+        if Instant::now() >= deadline {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(5));
     }
-    TcpStream::connect_timeout(&local(port), Duration::from_millis(200)).is_ok()
+    false
 }
 
 /// Proves the whole path works: connects to the local port and asks the SOCKS5 proxy at the
@@ -58,6 +81,7 @@ pub fn socks_handshake(port: u16, timeout: Duration) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::connection::fake_cloudflared::Fixture;
     use std::thread;
 
     fn serve_once(reply: &'static [u8]) -> u16 {
@@ -101,5 +125,21 @@ mod tests {
         assert!(port_in_use(port));
         drop(listener);
         assert!(!port_in_use(port));
+    }
+
+    #[test]
+    fn a_port_held_for_a_moment_is_free() {
+        for check in [(|port| !port_in_use(port)) as fn(u16) -> bool, |port| {
+            listen(port).is_ok()
+        }] {
+            let port = Fixture::port();
+            let held = TcpListener::bind(local(port)).unwrap();
+            let release = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(20));
+                drop(held);
+            });
+            assert!(check(port));
+            release.join().unwrap();
+        }
     }
 }

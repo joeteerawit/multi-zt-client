@@ -38,7 +38,8 @@ impl Server {
     /// Listens on `preferred` if it is free, so the URL stays the same between starts, and on
     /// a port the system picks otherwise.
     pub fn start(preferred: Option<u16>, text: String) -> io::Result<Server> {
-        let listener = match preferred.and_then(|port| TcpListener::bind(local(port)).ok()) {
+        let listener = match preferred.and_then(|port| crate::connection::probe::listen(port).ok())
+        {
             Some(listener) => listener,
             None => TcpListener::bind(local(0))?,
         };

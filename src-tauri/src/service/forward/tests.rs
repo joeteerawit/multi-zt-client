@@ -246,6 +246,5 @@ fn closing_ends_the_port_and_its_connections() {
     forward.close();
 
     assert!(closed(&mut stream));
-    assert!(TcpStream::connect(local(port)).is_err());
     assert!(!probe::port_in_use(port));
 }

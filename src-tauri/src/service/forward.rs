@@ -50,7 +50,7 @@ pub fn open(spec: Spec, connect_timeout: Duration) -> Result<Forward, String> {
     if probe::port_in_use(spec.local_port) {
         return Err(in_use());
     }
-    let listener = TcpListener::bind(local(spec.local_port)).map_err(|_| in_use())?;
+    let listener = probe::listen(spec.local_port).map_err(|_| in_use())?;
     let stop = Arc::new(AtomicBool::new(false));
     let open: Arc<Mutex<Vec<(u64, TcpStream)>>> = Arc::default();
     log::info!(

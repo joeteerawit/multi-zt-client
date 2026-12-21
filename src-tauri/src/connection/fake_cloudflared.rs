@@ -30,6 +30,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -321,13 +322,19 @@ impl Fixture {
         home
     }
 
-    /// A free loopback port.
+    /// A free loopback port, given out once. It is below 49152, where macOS takes ports for
+    /// outgoing connections: one of those could be taken again before the test uses it. Each
+    /// test process has its own 1000 ports, so two runs at once do not meet.
     pub fn port() -> u16 {
-        TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
+        static NEXT: AtomicU16 = AtomicU16::new(0);
+        let first = 20_000 + (std::process::id() % 29) as u16 * 1000;
+        loop {
+            let port = first + NEXT.fetch_add(1, Ordering::Relaxed);
+            // Not by listening: a program starting right then would hold the port for a moment.
+            if TcpStream::connect(("127.0.0.1", port)).is_err() {
+                return port;
+            }
+        }
     }
 
     pub fn app_token(home: &Path, hostname: &str) -> PathBuf {
@@ -356,13 +363,12 @@ impl Fixture {
         jwt(now() + 3600, "sam@acme.example").into_bytes()
     }
 
-    /// Approves the sign-in in the fake browser.
+    /// Approves the sign-in in the fake browser. The file appears with its contents, so the
+    /// fake never reads it half written.
     pub fn approve(home: &Path, organization_token: &str) {
-        fs::write(
-            home.join("fake-approve"),
-            format!("{organization_token} 3600"),
-        )
-        .unwrap();
+        let draft = home.join("fake-approve.tmp");
+        fs::write(&draft, format!("{organization_token} 3600")).unwrap();
+        fs::rename(&draft, home.join("fake-approve")).unwrap();
     }
 
     pub fn starts(home: &Path) -> usize {

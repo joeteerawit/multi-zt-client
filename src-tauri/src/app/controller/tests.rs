@@ -714,7 +714,7 @@ fn a_database_port_listens_while_its_connection_is_on() {
         listening(moved) && !listening(orders)
     });
     controller.stop_all();
-    assert!(!listening(moved));
+    assert!(!probe::port_in_use(moved));
 }
 
 #[test]
@@ -941,7 +941,7 @@ fn an_installed_update_stops_everything_before_the_restart() {
         view.organizations[0].connections[0].on,
         "the switch stays on, so the new version turns it back on"
     );
-    assert!(!listening(port));
+    assert!(!probe::port_in_use(port));
     assert_eq!(running_cloudflared(&case, &id), Vec::<i32>::new());
     assert!(
         !case.networksetup.auto("Wi-Fi").1,
@@ -949,7 +949,7 @@ fn an_installed_update_stops_everything_before_the_restart() {
     );
     assert!(!case.data_dir().join("previous-proxy.json").exists());
     assert!(
-        TcpListener::bind(("127.0.0.1", pac_port)).is_ok(),
+        !probe::port_in_use(pac_port),
         "the PAC port is free for the new version"
     );
 }
