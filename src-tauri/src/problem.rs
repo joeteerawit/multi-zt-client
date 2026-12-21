@@ -13,6 +13,11 @@ pub enum Field {
     AddressPatterns,
     Services,
     Profile,
+    /// The fields of the Service sheet. A database's local port uses `LocalPort`.
+    ServiceName,
+    Url,
+    Host,
+    Port,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -30,7 +35,7 @@ impl Problem {
     }
 }
 
-/// Checks a name shown in the app: an Organization or a Connection.
+/// Checks a name shown in the app: an Organization, a Connection or a Service.
 pub fn check_name(field: Field, what: &str, name: &str) -> Result<String, Problem> {
     let name = name.trim();
     if name.is_empty() {

@@ -1,5 +1,6 @@
 //! Organization: a Zero Trust organization the person signs in to.
 
+pub mod claims;
 pub mod home;
 pub mod session;
 
@@ -7,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::connection::{Connection, ConnectionDraft};
 use crate::problem::{Field, Problem, check_name};
+use crate::service::Service;
 pub use session::Session;
 
 /// An Organization as the person types it in the Add sheet or a Profile describes it.
@@ -168,8 +170,9 @@ fn others<'a>(
     })
 }
 
-/// The same local port or Address Pattern in two Connections cannot be saved: the port would
-/// be taken twice, and the route would depend on order (ADR 0003).
+/// The same local port, Address Pattern or Service host in two Connections cannot be saved:
+/// the port would be taken twice, and the way a name goes would depend on order (ADR 0003).
+/// A Service host counts as a full name, so it may sit under another Connection's wildcard.
 fn clashes<D: std::borrow::Borrow<ConnectionDraft>>(
     others: impl Iterator<Item = (String, D)>,
     draft: &ConnectionDraft,
@@ -177,22 +180,132 @@ fn clashes<D: std::borrow::Borrow<ConnectionDraft>>(
     let mut problems = Vec::new();
     for (label, other) in others {
         let other = other.borrow();
-        if other.local_port == draft.local_port {
+        let names = other.names();
+        let ports = other.database_ports();
+        let port_user = |port: u32| {
+            if other.local_port == port {
+                Some(label.clone())
+            } else {
+                ports
+                    .iter()
+                    .find(|(used, _)| u32::from(*used) == port)
+                    .map(|(_, service)| format!("{label}, {service}"))
+            }
+        };
+        if let Some(user) = port_user(draft.local_port) {
             problems.push(Problem::new(
                 Field::LocalPort,
-                format!("Port {} is used by {label}.", draft.local_port),
+                format!("Port {} is used by {user}.", draft.local_port),
             ));
         }
         for pattern in &draft.address_patterns {
-            if other.address_patterns.contains(pattern) {
+            if names.contains(&pattern.0) {
                 problems.push(Problem::new(
                     Field::AddressPatterns,
                     format!("{} is used by {label}.", pattern.0),
                 ));
             }
         }
+        for service in &draft.services {
+            if let Some(host) = service.routed_host()
+                && names.contains(&host)
+            {
+                problems.push(Problem::new(
+                    Field::Services,
+                    format!("{}: {host} is used by {label}.", service.name()),
+                ));
+            }
+            if let Some(port) = service.local_port()
+                && let Some(user) = port_user(u32::from(port))
+            {
+                problems.push(Problem::new(
+                    Field::Services,
+                    format!("{}: Port {port} is used by {user}.", service.name()),
+                ));
+            }
+        }
     }
     problems
+}
+
+/// Checks a new or edited Service of the Connection `connection_id` against everything saved
+/// and returns it as it will be saved. `skip` is the index of the Service being edited. Each
+/// problem names its field in the Service sheet.
+pub fn check_service(
+    existing: &[Organization],
+    connection_id: &str,
+    skip: Option<usize>,
+    service: &Service,
+) -> Result<Service, Vec<Problem>> {
+    let service = service.check()?;
+    let mut problems = Vec::new();
+    let Some(connection) = existing
+        .iter()
+        .find_map(|organization| organization.connection(connection_id))
+    else {
+        return Err(vec![Problem::new(
+            Field::ServiceName,
+            "Its connection was removed meanwhile.",
+        )]);
+    };
+    let label = |organization: &Organization, connection: &Connection| {
+        format!("{}, {}", organization.name, connection.name)
+    };
+    let mine = connection
+        .services
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| Some(*index) != skip)
+        .map(|(_, other)| other);
+    if mine
+        .clone()
+        .any(|other| other.name().trim().eq_ignore_ascii_case(service.name()))
+    {
+        problems.push(Problem::new(
+            Field::ServiceName,
+            format!(
+                "{} already has a service called {}.",
+                connection.name,
+                service.name()
+            ),
+        ));
+    }
+    if let Some(host) = service.routed_host()
+        && let Some((user, _)) =
+            others(existing, Some(connection_id)).find(|(_, other)| other.names().contains(&host))
+    {
+        problems.push(Problem::new(
+            Field::Url,
+            format!("{host} is used by {user}."),
+        ));
+    }
+    if let Some(port) = service.local_port() {
+        let user = existing.iter().find_map(|organization| {
+            organization.connections.iter().find_map(|other| {
+                if other.local_port == port {
+                    return Some(label(organization, other));
+                }
+                other
+                    .services
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| other.id != connection_id || Some(*index) != skip)
+                    .find(|(_, s)| s.local_port() == Some(port))
+                    .map(|(_, s)| format!("{}, {}", label(organization, other), s.name()))
+            })
+        });
+        if let Some(user) = user {
+            problems.push(Problem::new(
+                Field::LocalPort,
+                format!("Port {port} is used by {user}."),
+            ));
+        }
+    }
+    if problems.is_empty() {
+        Ok(service)
+    } else {
+        Err(problems)
+    }
 }
 
 #[cfg(test)]
@@ -247,6 +360,62 @@ mod tests {
                     "*.internal.acme.example is used by Acme, Nonprod."
                 ),
                 Problem::new(Field::LocalPort, "Port 41002 is used by Acme, Prod."),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_profile_service_that_clashes_names_the_other_connection() {
+        let existing = [acme()];
+        let mut connection = draft("Nonprod", 42001, "*.globex.example");
+        connection.services = vec![
+            // Acme Prod has this full name.
+            Service::WebApp {
+                name: "Grafana".into(),
+                url: "https://grafana.internal.acme.example".into(),
+            },
+            // Under Acme Nonprod's wildcard: a full host beats it, so this is fine.
+            Service::KubernetesCluster {
+                name: "Staging".into(),
+                server: "https://k8s.internal.acme.example:6443".into(),
+            },
+            Service::Database {
+                name: "Orders".into(),
+                host: "10.0.20.5".into(),
+                port: 5432,
+                local_port: 41002,
+            },
+        ];
+        let check = |connection: &ConnectionDraft| {
+            let globex = OrganizationDraft {
+                name: "Globex".into(),
+                connections: vec![connection.clone()],
+            };
+            let problems = globex.check(&existing).expect_err("clashes");
+            assert!(problems.iter().all(|p| p.field == Field::Services));
+            problems.into_iter().map(|p| p.message).collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            check(&connection),
+            [
+                "Grafana: grafana.internal.acme.example is used by Acme, Prod.",
+                "Orders: Port 41002 is used by Acme, Prod.",
+            ]
+        );
+
+        // Within the Connection itself.
+        connection.services.push(Service::Database {
+            name: "orders".into(),
+            host: "10.0.20.6".into(),
+            port: 5432,
+            local_port: 42001,
+        });
+        assert_eq!(
+            check(&connection),
+            [
+                "There are two services called orders.",
+                "orders: Port 42001 is the local proxy of this connection.",
             ]
         );
     }

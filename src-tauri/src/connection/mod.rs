@@ -109,9 +109,22 @@ impl ConnectionDraft {
             }
         }
 
+        let mut services: Vec<Service> = Vec::new();
         for service in &self.services {
-            if let Err(message) = service.validate() {
-                problems.push(Problem::new(Field::Services, message));
+            match service.check() {
+                Ok(service) => {
+                    problems.extend(service_clash(&services, self.local_port, &service));
+                    services.push(service);
+                }
+                Err(found) => {
+                    let label = match service.name().trim() {
+                        "" => "A service",
+                        name => name,
+                    };
+                    problems.extend(found.into_iter().map(|problem| {
+                        Problem::new(Field::Services, format!("{label}: {}", problem.message))
+                    }));
+                }
             }
         }
 
@@ -121,7 +134,7 @@ impl ConnectionDraft {
                 hostname,
                 local_port: self.local_port,
                 address_patterns,
-                services: self.services.clone(),
+                services,
             })
         } else {
             Err(problems)
@@ -132,6 +145,60 @@ impl ConnectionDraft {
     pub fn port(&self) -> u16 {
         u16::try_from(self.local_port).unwrap_or_default()
     }
+
+    /// The names that go through this Connection: its Address Patterns and the hosts of its
+    /// web apps and Kubernetes clusters, which count as full names.
+    pub fn names(&self) -> Vec<String> {
+        self.address_patterns
+            .iter()
+            .map(|pattern| pattern.0.clone())
+            .chain(self.services.iter().filter_map(Service::routed_host))
+            .collect()
+    }
+
+    /// The local ports of its databases.
+    pub fn database_ports(&self) -> Vec<(u16, &str)> {
+        self.services
+            .iter()
+            .filter_map(|service| Some((service.local_port()?, service.name())))
+            .collect()
+    }
+}
+
+/// What is wrong with adding `service` next to the checked `others` of one Connection whose
+/// own port is `connection_port`: a name used twice, or a local port used twice.
+pub fn service_clash(others: &[Service], connection_port: u32, service: &Service) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    if others
+        .iter()
+        .any(|other| other.name().eq_ignore_ascii_case(service.name()))
+    {
+        problems.push(Problem::new(
+            Field::Services,
+            format!("There are two services called {}.", service.name()),
+        ));
+    }
+    if let Some(port) = service.local_port() {
+        if u32::from(port) == connection_port {
+            problems.push(Problem::new(
+                Field::Services,
+                format!(
+                    "{}: Port {port} is the local proxy of this connection.",
+                    service.name()
+                ),
+            ));
+        } else if let Some(other) = others.iter().find(|o| o.local_port() == Some(port)) {
+            problems.push(Problem::new(
+                Field::Services,
+                format!(
+                    "{}: Port {port} is used by {}.",
+                    service.name(),
+                    other.name()
+                ),
+            ));
+        }
+    }
+    problems
 }
 
 impl Connection {

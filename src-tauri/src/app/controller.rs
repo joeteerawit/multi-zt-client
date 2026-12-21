@@ -367,10 +367,8 @@ impl Controller {
             .iter()
             .flat_map(|o| &o.connections)
             .flat_map(|c| {
-                std::iter::once(c.local_port).chain(c.services.iter().filter_map(|s| match s {
-                    Service::Database { local_port, .. } => Some(*local_port),
-                    _ => None,
-                }))
+                std::iter::once(c.local_port)
+                    .chain(c.services.iter().filter_map(Service::local_port))
             })
             .collect();
         (41001..=u16::MAX)
