@@ -1,6 +1,6 @@
 [package]
 name = "multi-zt-client"
-version = "0.1.0"
+version = "0.1.1"
 description = "Desktop client for people who work in several Zero Trust organizations at the same time"
 edition = "2024"
 
