@@ -59,7 +59,8 @@ Needs a Mac with Apple silicon and macOS 15 or later.
 2. Open it and drag **Multi ZT Client** onto **Applications**. Run it from there: from the disk
    image or the Downloads folder it cannot update itself, and it says so.
 3. Open it from Applications. The first time, macOS says **“Multi ZT Client” Not Opened**.
-   Click **Done**.
+   Click **Done**, not the blue **Move to Trash**, which removes the app. If that happened, drag
+   it from the disk image again.
 4. Open **System Settings > Privacy & Security**, scroll down to **Security**, and next to
    *“Multi ZT Client” was blocked to protect your Mac* click **Open Anyway**. Confirm with your
    password or Touch ID, then click **Open Anyway** once more. The button is there for about an
