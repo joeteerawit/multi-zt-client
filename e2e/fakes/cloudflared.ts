@@ -161,8 +161,12 @@ function reader(socket: Socket) {
     settle();
   };
   socket.on("data", onData);
-  socket.on("end", () => ((ended = true), settle()));
-  socket.on("close", () => ((ended = true), settle()));
+  const onEnd = () => {
+    ended = true;
+    settle();
+  };
+  socket.on("end", onEnd);
+  socket.on("close", onEnd);
   return {
     read: (count: number) =>
       new Promise<Buffer | null>((resolve) => {
@@ -191,28 +195,47 @@ async function serve(socket: Socket) {
     return;
   }
   const greeting = await input.read(2);
-  if (!greeting || greeting[0] !== 5) return void socket.destroy();
+  if (greeting?.[0] !== 5) {
+    socket.destroy();
+    return;
+  }
   const methods = await input.read(greeting[1]);
-  if (!methods) return void socket.destroy();
+  if (!methods) {
+    socket.destroy();
+    return;
+  }
   socket.write(Buffer.from([5, 0]));
 
   const head = await input.read(4);
-  if (!head) return void socket.end();
+  if (!head) {
+    socket.end();
+    return;
+  }
   let name: string;
   if (head[3] === 3) {
     const length = await input.read(1);
     const host = length && (await input.read(length[0]));
-    if (!host) return void socket.destroy();
+    if (!host) {
+      socket.destroy();
+      return;
+    }
     name = host.toString();
   } else if (head[3] === 1) {
     const address = await input.read(4);
-    if (!address) return void socket.destroy();
+    if (!address) {
+      socket.destroy();
+      return;
+    }
     name = [...address].join(".");
   } else {
-    return void socket.destroy();
+    socket.destroy();
+    return;
   }
   const portBytes = await input.read(2);
-  if (!portBytes) return void socket.destroy();
+  if (!portBytes) {
+    socket.destroy();
+    return;
+  }
   const destination = `${name}:${portBytes.readUInt16BE(0)}`;
   const target = routes()[destination];
   const reply = (code: number) => Buffer.from([5, code, 0, 1, 0, 0, 0, 0, 0, 0]);

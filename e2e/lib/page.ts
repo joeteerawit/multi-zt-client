@@ -6,9 +6,9 @@ import type { Element, Session } from "./webdriver.ts";
 import { until } from "./wait.ts";
 
 /** Runs in the page: the visible elements with this role and accessible name. */
-const FIND = `
+const FIND = String.raw`
 const [role, name, scopeRole, scopeName] = arguments;
-const text = (el) => (el.textContent || "").replace(/\\s+/g, " ").trim();
+const text = (el) => (el.textContent || "").replace(/\s+/g, " ").trim();
 const nameOf = (el) => {
   if (el.getAttribute("aria-label")) return el.getAttribute("aria-label");
   const by = el.getAttribute("aria-labelledby");

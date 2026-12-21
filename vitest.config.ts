@@ -8,5 +8,11 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["src/test/setup.ts"],
+    // Only with `npm test -- --coverage`. Files no test loads count too.
+    coverage: {
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/test/**", "src/**/*.test.{ts,tsx}"],
+      reporter: ["text", "lcov"],
+    },
   },
 });

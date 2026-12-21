@@ -23,7 +23,10 @@ export async function freePort(): Promise<number> {
 export function answers(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = connect(port, "127.0.0.1");
-    socket.once("connect", () => (socket.destroy(), resolve(true)));
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
     socket.once("error", () => resolve(false));
   });
 }
@@ -33,6 +36,13 @@ export interface Running {
   close(): Promise<void>;
 }
 
+function close(server: Server): Promise<void> {
+  return new Promise((done) => {
+    server.close(() => done());
+    (server as Server & { closeAllConnections?: () => void }).closeAllConnections?.();
+  });
+}
+
 function listening(server: Server): Promise<Running> {
   return new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -40,14 +50,7 @@ function listening(server: Server): Promise<Running> {
     server.listen(0, "127.0.0.1", () => {
       const address = server.address();
       if (address === null || typeof address === "string") throw new Error("no port");
-      resolve({
-        port: address.port,
-        close: () =>
-          new Promise((done) => {
-            server.close(() => done());
-            (server as Server & { closeAllConnections?: () => void }).closeAllConnections?.();
-          }),
-      });
+      resolve({ port: address.port, close: () => close(server) });
     });
   });
 }
@@ -167,7 +170,10 @@ export async function httpThroughSocks(proxyPort: number, host: string): Promise
 export async function talk(port: number, line: string): Promise<string> {
   const socket = await connected(port);
   return new Promise((resolve, reject) => {
-    socket.once("data", (data) => (socket.destroy(), resolve(data.toString())));
+    socket.once("data", (data) => {
+      socket.destroy();
+      resolve(data.toString());
+    });
     socket.once("error", reject);
     socket.once("close", () => reject(new Error(`127.0.0.1:${port} closed without an answer`)));
     socket.write(line);
@@ -179,9 +185,9 @@ export async function proxyFor(pacUrl: string, host: string): Promise<string> {
   const response = await fetch(pacUrl, { signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`${pacUrl} answered ${response.status}`);
   const pac = await response.text();
-  return runInNewContext(`${pac}\n;FindProxyForURL(${JSON.stringify(`http://${host}/`)}, ${JSON.stringify(host)})`, {}, {
-    timeout: 1000,
-  }) as string;
+  const call = `FindProxyForURL(${JSON.stringify("http://" + host + "/")}, ${JSON.stringify(host)})`;
+  // The app under test made this file, and a PAC file is a script: running it is the test.
+  return runInNewContext(`${pac}\n;${call}`, {}, { timeout: 1000 }) as string; // NOSONAR
 }
 
 /** The SOCKS port a PAC answer such as `SOCKS5 127.0.0.1:41001; SOCKS 127.0.0.1:41001` names. */

@@ -31,9 +31,7 @@ jobs:
       - name: Checks
         run: sh scripts/check.sh
 
-  # The whole app, driven through its windows against fakes (docs/development.md). Not yet
-  # run on GitHub's runners: a hosted runner may lack a window server session that WebKit
-  # can draw in.
+  # The whole app, driven through its windows against fakes (docs/development.md).
   e2e:
     runs-on: macos-26
     timeout-minutes: 40

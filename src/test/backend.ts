@@ -113,8 +113,8 @@ export function fakeApp(first: View, handlers: Record<string, Handler> = {}, win
     },
     /** Commands that change something, so a test can say that nothing changed. */
     changes(): Call[] {
-      const reads = ["get_view", "suggest_port", "get_settings", "reduce_transparency", "fit_menu"];
-      return calls.filter((call) => !reads.includes(call.command));
+      const reads = new Set(["get_view", "suggest_port", "get_settings", "reduce_transparency", "fit_menu"]);
+      return calls.filter((call) => !reads.has(call.command));
     },
     /** The app sends a new View, as after every change. */
     async send(next: View) {

@@ -4,10 +4,11 @@ export const TIMEOUT_MS = Number(process.env.E2E_TIMEOUT_MS ?? 90_000);
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Calls `check` until it returns something other than `undefined`, `null` or `false`, and
- * returns that. Errors count as not yet. Fails after `timeout` with `what` and the last error.
- */
+/** E2E_TRACE=1 names the slow waits, to see where a run spends its time. */
+function trace(message: string) {
+  if (process.env.E2E_TRACE) process.stderr.write(`e2e: ${message}\n`);
+}
+
 /** Waits for `promise`, failing after `timeout` with `what`. */
 export async function within<T>(promise: Promise<T>, what: string, timeout = TIMEOUT_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -21,6 +22,10 @@ export async function within<T>(promise: Promise<T>, what: string, timeout = TIM
   }
 }
 
+/**
+ * Calls `check` until it returns something other than `undefined`, `null` or `false`, and
+ * returns that. Errors count as not yet. Fails after `timeout` with `what` and the last error.
+ */
 export async function until<T>(
   what: string,
   check: () => Promise<T | undefined | null | false> | T | undefined | null | false,
@@ -33,15 +38,12 @@ export async function until<T>(
     try {
       const value = await check();
       if (value !== undefined && value !== null && value !== false) {
-        // E2E_TRACE=1 names the slow waits, to see where a run spends its time.
-        if (process.env.E2E_TRACE && Date.now() - started > 2000) {
-          process.stderr.write(`e2e: waited ${Date.now() - started} ms for ${what}\n`);
-        }
+        if (Date.now() - started > 2000) trace(`waited ${Date.now() - started} ms for ${what}`);
         return value;
       }
     } catch (error) {
       last = error;
-      if (process.env.E2E_TRACE) process.stderr.write(`e2e: not yet ${what}: ${String(error)}\n`);
+      trace(`not yet ${what}: ${String(error)}`);
     }
     if (Date.now() > deadline) {
       const why = last instanceof Error ? `: ${last.message}` : "";

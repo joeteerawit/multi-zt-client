@@ -40,7 +40,7 @@ export const EARLIER_URL = "http://wpad.acme.example/proxy.pac";
 
 function sandboxProfile(world: string): string {
   const home = userInfo().homedir;
-  const quote = (path: string) => JSON.stringify(path);
+  const subpath = (path: string) => `(subpath ${JSON.stringify(path)})`;
   const denyWrite = [
     join(home, "Library/Application Support/io.github.joeteerawit.multi-zt-client"),
     join(home, "Library/Logs/io.github.joeteerawit.multi-zt-client"),
@@ -52,8 +52,8 @@ function sandboxProfile(world: string): string {
     "(version 1)",
     "(allow default)",
     '(deny process-exec (literal "/usr/sbin/networksetup") (literal "/usr/bin/open") (literal "/usr/bin/pbcopy") (literal "/usr/bin/osascript") (literal "/usr/bin/security"))',
-    `(deny file-write* ${denyWrite.map((path) => `(subpath ${quote(path)})`).join(" ")})`,
-    `(deny file-read* file-write* (subpath ${quote(join(REPO, ".keys"))}))`,
+    `(deny file-write* ${denyWrite.map(subpath).join(" ")})`,
+    `(deny file-read* file-write* ${subpath(join(REPO, ".keys"))})`,
     '(deny network-outbound (remote ip "*:*"))',
     '(allow network-outbound (remote ip "localhost:*"))',
     `; this world: ${world}`,
@@ -264,7 +264,7 @@ export class World {
     const dir = join(ARTIFACTS, `${test.replace(/[^\w-]+/g, "-")}-${Date.now()}`);
     mkdirSync(dir, { recursive: true });
     try {
-      if (this.app && this.app.process.exitCode === null) {
+      if (this.app?.process.exitCode === null) {
         await this.app.window("main");
         writeFileSync(join(dir, "window.png"), await this.app.page.session.screenshot());
         writeFileSync(join(dir, "window.txt"), await this.app.page.text());

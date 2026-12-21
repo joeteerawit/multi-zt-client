@@ -32,6 +32,10 @@ runtime against a local HTTP server, with a package signed by a throwaway key
 (`src-tauri/src/update/fixtures/`), and the update schedule against a fake source and a fake wall
 clock.
 
+`npm run tauri build` makes `Multi ZT Client.app` and a `.dmg` in `src-tauri/target/release/bundle/`,
+both with an ad-hoc signature. Add `CI=true` to make the disk image without driving the Finder,
+for example over SSH.
+
 ## Whole-app tests
 
 ```sh
@@ -59,13 +63,12 @@ write to the installed app's data, `~/Library/LaunchAgents`, `~/Library/Keychain
 screenshot of the app's window (the webview only), its text and the logs under
 `$CARGO_TARGET_DIR/e2e/artifacts` (or `E2E_ARTIFACTS`).
 
+Not covered: **Import from File…**. It opens the macOS file dialog, which a WebDriver server in the
+webview cannot reach. The window tests cover the sheet, and the Rust tests cover reading the file.
+
 `make e2e-release-check` checks that the plugin is not in the dependency tree without the
 feature, that a release build with the feature does not compile, and that a release binary has
 no WebDriver server and none of the `MZTC_*` names. It makes a full release build.
-
-`npm run tauri build` makes `Multi ZT Client.app` and a `.dmg` in `src-tauri/target/release/bundle/`,
-both with an ad-hoc signature. Add `CI=true` to make the disk image without driving the Finder,
-for example over SSH.
 
 ## Try it without touching your own data
 
