@@ -59,9 +59,7 @@ describe("Update notice and sheet", () => {
     finish();
   });
 
-  // Known bug, as in the Automatic Proxy question: the focus starts on Later, so Return
-  // presses Later instead of the default button (docs/design.md). Plain test once fixed.
-  test.fails("Return is the default button, Restart to Update", async () => {
+  test("Return is the default button, Restart to Update", async () => {
     const app = fakeApp(ready);
     const user = userEvent.setup();
     render(<App />);

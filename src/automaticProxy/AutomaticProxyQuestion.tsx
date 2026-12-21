@@ -46,7 +46,7 @@ export function AutomaticProxyQuestion() {
         <button type="button" className="push" disabled={busy} onClick={() => answer(false)}>
           Don’t Change
         </button>
-        <button type="submit" className="push push-default" disabled={busy}>
+        <button type="submit" className="push push-default" data-initial-focus disabled={busy}>
           Set Automatic Proxy
         </button>
       </div>

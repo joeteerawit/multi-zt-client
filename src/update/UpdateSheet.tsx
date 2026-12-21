@@ -63,7 +63,7 @@ export function UpdateSheet({
         <button type="button" className="push" disabled={busy} onClick={later}>
           Later
         </button>
-        <button type="submit" className="push push-default" disabled={busy}>
+        <button type="submit" className="push push-default" data-initial-focus disabled={busy}>
           Restart to Update
         </button>
       </div>

@@ -22,7 +22,11 @@ export function Sheet({
     const before = document.activeElement as HTMLElement | null;
     const behind = document.querySelector<HTMLElement>(".window");
     behind?.setAttribute("inert", "");
-    const first = dialog.current?.querySelector<HTMLElement>("input, textarea, button");
+    // A sheet without fields can name its default button; a question about removing does not,
+    // so Return there never removes anything.
+    const first =
+      dialog.current?.querySelector<HTMLElement>("[data-initial-focus]") ??
+      dialog.current?.querySelector<HTMLElement>("input, textarea, button");
     first?.focus();
     return () => {
       behind?.removeAttribute("inert");

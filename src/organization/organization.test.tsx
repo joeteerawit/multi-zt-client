@@ -232,6 +232,15 @@ describe("Edit Organization", () => {
     expect(app.changes()).toEqual([]);
   });
 
+  test("Return on the Remove question removes nothing", async () => {
+    const app = fakeApp(two);
+    const { user, dialog } = await openEdit();
+    await user.click(within(dialog).getByRole("button", { name: "Remove Organization…" }));
+    await user.keyboard("{Enter}");
+    expect(sheet("Edit Organization")).toBeTruthy();
+    expect(app.changes()).toEqual([]);
+  });
+
   test("Remove, once confirmed, removes it and goes back to the Overview", async () => {
     const app = fakeApp(two);
     const { user, dialog } = await openEdit();

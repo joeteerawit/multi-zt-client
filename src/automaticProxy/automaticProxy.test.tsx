@@ -53,11 +53,7 @@ describe("Automatic Proxy question", () => {
     expect(app.sent("set_automatic_proxy")).toEqual([{ enabled: false }]);
   });
 
-  // Known bug: docs/design.md makes Set Automatic Proxy the default button and says Return is
-  // the default button. The sheet puts the focus on its first button, Don’t Change, and
-  // Return on a focused button presses that button, so Return says no. `test.fails` passes
-  // while the bug is there; when it is fixed, make this a plain test.
-  test.fails("Return is the default button, Set Automatic Proxy", async () => {
+  test("Return is the default button, Set Automatic Proxy", async () => {
     const app = fakeApp(asked);
     const user = userEvent.setup();
     render(<App />);

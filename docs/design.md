@@ -118,7 +118,8 @@ which asks first. A Connection has its own sheet with the First Connection and A
 **Add** from the toolbar `+`, and **Save** or **Remove Connection…** from its pencil _(not
 drawn)_. A Profile's other Connections and all its Services are kept when it is imported.
 
-Keyboard: Escape cancels, Return is the default button, Tab stays in the sheet, and focus goes
+Keyboard: Escape cancels, Return is the default button (Cancel when the sheet asks about
+removing something), Tab stays in the sheet, and focus goes
 back to where it was.
 
 ## Service sheet _(not drawn)_
