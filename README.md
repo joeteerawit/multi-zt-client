@@ -7,7 +7,7 @@
   <img alt="Overview window: three organizations, two of them connected at the same time" src="docs/images/overview-light.png" width="780">
 </picture>
 
-> **Status: in development, macOS only.** There is no installer yet. You can build it from source, see [Run from source](#run-from-source).
+> **Status: early, macOS only.** Download it from [Releases](https://github.com/joeteerawit/multi-zt-client/releases), see [Install](#install), or [run it from source](#run-from-source).
 
 ## Why this exists
 
@@ -49,6 +49,51 @@ flowchart LR
 - **Separate logins.** Each organization has its own session and its own token directory. One cannot use the other's.
 - **The organization stays in charge.** Who may connect is decided by its Cloudflare Access policy, and what they may reach by an allow list on its side.
 - **No custom protocol.** The app supervises the official `cloudflared` binary, pinned to one version and checked before every start.
+
+## Install
+
+Needs a Mac with Apple silicon and macOS 15 or later.
+
+1. Download `Multi-ZT-Client_<version>_aarch64.dmg` from the
+   [latest release](https://github.com/joeteerawit/multi-zt-client/releases/latest).
+2. Open it and drag **Multi ZT Client** onto **Applications**. Run it from there: from the disk
+   image or the Downloads folder it cannot update itself, and it says so.
+3. Open it from Applications. The first time, macOS says **“Multi ZT Client” Not Opened**.
+   Click **Done**.
+4. Open **System Settings > Privacy & Security**, scroll down to **Security**, and next to
+   *“Multi ZT Client” was blocked to protect your Mac* click **Open Anyway**. Confirm with your
+   password or Touch ID, then click **Open Anyway** once more. The button is there for about an
+   hour after you tried to open the app.
+
+**Apple has not checked this app.** It is not signed with an Apple Developer ID and not
+notarized, so macOS cannot tell who made it or whether it was changed after it was published;
+that is what the warning means. It does not mean that Apple found a problem. Open it only if
+you trust this project and downloaded it from its own release page. The source is here, and
+you can [build it yourself](#run-from-source).
+
+**To check a download,** compare its SHA-256 with the one in the release notes (GitHub also
+shows it next to the file):
+
+```sh
+shasum -a 256 ~/Downloads/Multi-ZT-Client_<version>_aarch64.dmg
+```
+
+**Updates.** Once a day, and shortly after it starts, the app asks GitHub whether there is a
+newer version. A new version downloads in the background, and the app installs it only if it is
+signed with this project's key and newer than the one you have. It never restarts by itself:
+**Restart to Update** appears in the Overview, the menu bar and Settings, and shows what is new
+first. Your connections turn off for a moment and come back on. To stop the daily check, turn
+off **Settings > Updates > Check automatically**; **Check Now** still works.
+
+**What the app contacts.** Besides the organizations you add (through `cloudflared`), only
+GitHub: `github.com` and the server GitHub sends release files from, for the update check and the
+download. These requests go straight to the internet, never through your connections. Nothing
+else is sent anywhere.
+
+**Uninstall.** Turn off **Settings > Open at login** if it is on, choose **Quit and Disconnect
+All** in the menu bar, move the app to the Trash, and delete
+`~/Library/Application Support/io.github.joeteerawit.multi-zt-client` and
+`~/Library/Logs/io.github.joeteerawit.multi-zt-client`.
 
 ## Tutorial
 
@@ -163,8 +208,9 @@ Closing the window keeps the Connections on. The menu bar has the same switches.
 | Browser picks the right Connection by name | Works |
 | Local ports for databases such as PostgreSQL | Works |
 | Open and Copy for Services | Works |
+| Download from GitHub and automatic updates | Works |
 | Pinned Services | Planned |
-| Signed installer and automatic updates | Planned |
+| Signed with an Apple Developer ID and notarized | Planned |
 
 ## Good to know
 
@@ -192,8 +238,8 @@ npm run tauri dev
 ```
 
 The first run downloads the official `cloudflared` release and checks its checksum.
-`npm run tauri build` makes `Multi ZT Client.app`. Checks, folders and a way to try it with separate
-data are in [docs/development.md](docs/development.md).
+`npm run tauri build` makes `Multi ZT Client.app`. Checks, folders, a way to try it with separate
+data, and how releases are made are in [docs/development.md](docs/development.md).
 
 ## Built with
 

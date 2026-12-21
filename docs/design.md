@@ -14,9 +14,10 @@ The words on screen follow the [glossary](../GLOSSARY.md).
 | Menu bar | [Menu](design/Menu.png) | [Menu-Dark](design/Menu-Dark.png) |
 | Settings | no mockup yet | no mockup yet |
 | Service sheet, Automatic Proxy question | no mockup yet | no mockup yet |
+| Restart to Update sheet | no mockup yet | no mockup yet |
 
 Built: everything on this page except what is marked _(not built)_. Not built yet are Pinned
-Services and updates; those controls are not shown, so nothing on screen does nothing. States
+Services; those controls are not shown, so nothing on screen does nothing. States
 marked _(not drawn)_ have no mockup yet; they describe the built behaviour until one exists.
 
 ## Window
@@ -31,8 +32,8 @@ Settings at the bottom. Each Organization row shows its status on the right in s
 ## Overview
 
 Toolbar: the title **Overview** with `2 of 4 connections on` below it. Toolbar buttons on the
-right: **Restart to Update** (only when an update is ready, _not built_) and **Add organization**
-(`+`).
+right: **Restart to Update** (only when an update is ready, a text button on its own glass,
+_not drawn_) and **Add organization** (`+`).
 
 Content: one grouped list per Organization, headed by its name and the signed-in email. Each row is
 a Connection: name, a line that is solid accent when on and dashed when off, the number of
@@ -58,6 +59,10 @@ States:
 - **Another proxy, or a restore that failed** _(not drawn)_: a notice under the toolbar, on every
   page, says which network service has which proxy, or which earlier setting was not restored,
   with **OK** to hide it ([ADR 0003](adr/0003-proxy-auto-config.md)).
+- **Runs where it cannot update** _(not drawn)_: a notice under the toolbar, on every page, starts
+  with `Move Multi ZT Client to the Applications folder to get updates.` and says why: a
+  translocated copy, a disk image or read-only disk, or a folder this Mac user cannot change.
+  **OK** hides it until the next start ([ADR 0005](adr/0005-updates-and-releases.md)).
 
 ## Organization
 
@@ -147,7 +152,8 @@ A popover from the menu bar icon (a template image), titled **Multi ZT Client**.
 borderless window under the icon with the Popover material behind the CSS glass, and it hides
 when it loses focus. One row per Connection: Connection
 name, Organization below it in secondary text, and a 54x24 switch. Under a separator:
-**Open Multi ZT Client** and **Quit and Disconnect All**.
+**Open Multi ZT Client** and **Quit and Disconnect All**. While an update is ready, **Restart to Update…** comes
+first _(not drawn)_; it opens the window with the Restart to Update sheet.
 
 States:
 
@@ -169,13 +175,31 @@ while a connection is on, that everything else stays direct, and that the earlie
 back. Buttons: **Don't Change** and **Set Automatic Proxy** (default). Escape is Don't Change.
 Nothing changes until the person answers ([ADR 0003](adr/0003-proxy-auto-config.md)).
 
+## Restart to Update sheet _(not drawn)_
+
+The same sheet, 480 wide, from **Restart to Update** in the Overview toolbar, the menu bar
+popover or Settings. Title `Update to version 0.1.1`. Under **What’s new**, the release notes as
+plain text in a scrolling box (never HTML), then `Multi ZT Client quits, puts the new version in
+its place and opens again. Connections that are on turn off for a moment and come back on.`
+Buttons: **Later** (Escape) and **Restart to Update** (default). While it installs, the buttons
+are disabled and `Installing…` is announced. If the install fails, the reason shows under the
+text, the app keeps running with its Connections, and the sheet stays open.
+
 ## Settings
 
 No mockup yet. It uses grouped lists with label left and value right: **General** with
 `Open at login` (a switch, off at first) and `Set the Automatic Proxy` (a switch, `In use` beside
 it while the Mac points at the app, with a note under the group and the last problem, if any),
-**About** with the app and cloudflared versions, and **Logs** with **Show Logs**, which opens the
-log folder. It has no theme option: the app follows the Mac.
+**Updates** with `Check automatically` (a switch, on at first) and a row with the app's name and
+version, the last result in plain words with its time below (a live region), and **Check Now**,
+or **Restart to Update…** while an update is ready; a note under the group says what the check
+does. Then **About** with the app and cloudflared versions, and **Logs** with **Show Logs**, which
+opens the log folder. It has no theme option: the app follows the Mac.
+
+The update result says, for example, `This is the newest version.`, `Version 0.1.1 is ready. It
+is installed when you choose Restart to Update.`, `Could not check for updates: GitHub could not
+be reached. Is the Mac online?` or `No published release was found.` A copy that cannot update
+shows why instead, and Check Now is disabled.
 
 ## Connection states
 
