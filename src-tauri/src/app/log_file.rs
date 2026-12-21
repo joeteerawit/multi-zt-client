@@ -168,4 +168,39 @@ mod tests {
             .mode();
         assert_eq!(dir_mode & 0o777, 0o700);
     }
+
+    #[test]
+    fn only_the_apps_own_records_from_info_up_are_written() {
+        use log::Log;
+        let dir = tempfile::tempdir().unwrap();
+        let log = FileLog::open(dir.path()).unwrap();
+        let app = concat!(env!("CARGO_CRATE_NAME"), "::connection::supervisor");
+        for (target, level, text) in [
+            (app, log::Level::Warn, "cloudflared exited"),
+            (app, log::Level::Debug, "too detailed for the file"),
+            // A dependency's lines may hold URLs with tokens.
+            (
+                "reqwest::connect",
+                log::Level::Warn,
+                "GET https://example.com/?token=x",
+            ),
+        ] {
+            log.log(
+                &log::Record::builder()
+                    .target(target)
+                    .level(level)
+                    .args(format_args!("{text}"))
+                    .build(),
+            );
+        }
+        let written = fs::read_to_string(dir.path().join("app.log")).unwrap();
+        let lines: Vec<&str> = written.lines().collect();
+        let [line] = lines.as_slice() else {
+            panic!("one line: {written}");
+        };
+        // `2026-12-20T06:52:15Z WARN  cloudflared exited`
+        let (time, rest) = line.split_at(20);
+        assert!(time.starts_with("20") && time.ends_with('Z'), "{line}");
+        assert_eq!(rest, " WARN  cloudflared exited");
+    }
 }

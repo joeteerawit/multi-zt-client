@@ -22,6 +22,16 @@ use crate::update::{self, Activity};
 
 const PUBKEY: &str = include_str!("../../update/fixtures/test-key.pub");
 
+/// The app's plugins and commands on the mock runtime, with the updater's test key.
+fn mock_app() -> tauri::App<MockRuntime> {
+    let mut context = mock_context(noop_assets());
+    context.config_mut().plugins.0.insert(
+        "updater".into(),
+        json!({ "pubkey": PUBKEY.trim(), "requireSignedVersion": true }),
+    );
+    with_app(mock_builder()).build(context).expect("a mock app")
+}
+
 /// The app with its main window, as at a start, and every `view` event it sent.
 struct App {
     case: Case,
@@ -37,12 +47,7 @@ impl App {
 
     fn with_updates(updates: update::Config) -> App {
         let case = Case::new();
-        let mut context = mock_context(noop_assets());
-        context.config_mut().plugins.0.insert(
-            "updater".into(),
-            json!({ "pubkey": PUBKEY.trim(), "requireSignedVersion": true }),
-        );
-        let app = with_app(mock_builder()).build(context).expect("a mock app");
+        let app = mock_app();
         let views = Arc::new(Mutex::new(Vec::new()));
         let seen = views.clone();
         app.listen_any("view", move |event| {
@@ -537,4 +542,119 @@ fn an_imported_profile_is_checked_like_typed_input() {
         message.starts_with("The file cannot be read: "),
         "{message}"
     );
+}
+
+#[test]
+fn input_the_commands_do_not_understand_is_refused_before_anything_changes() {
+    let app = App::start();
+    let id = app
+        .invoke(
+            "add_organization",
+            json!({ "organization": draft(&["Nonprod"]) }),
+        )
+        .unwrap();
+    app.invoke("cancel_sign_in", json!({ "organizationId": id }))
+        .unwrap();
+    let before = app.view_event("cancelled", |view| {
+        view["organizations"][0]["session"] == "signedOut"
+    });
+    let connection = before["organizations"][0]["connections"][0]["id"].clone();
+    let file = app.case.data_dir().join("organizations.json");
+    let saved = fs::read(&file).unwrap();
+
+    for (command, arguments) in [
+        (
+            "add_organization",
+            json!({ "organization": { "name": "Labs" } }),
+        ),
+        (
+            "rename_organization",
+            json!({ "organization_id": id, "name": "Labs" }),
+        ),
+        ("remove_organization", json!({ "organizationId": 7 })),
+        ("add_connection", json!({ "organizationId": id })),
+        (
+            "update_connection",
+            json!({ "organizationId": id, "connectionId": connection, "connection": [] }),
+        ),
+        ("remove_connection", json!({ "organizationId": id })),
+        (
+            "set_connection_on",
+            json!({ "connectionId": connection, "on": "yes" }),
+        ),
+        (
+            "add_service",
+            json!({ "connectionId": connection, "service": { "kind": "ftp" } }),
+        ),
+        (
+            "update_service",
+            json!({ "connectionId": connection, "index": -1 }),
+        ),
+        (
+            "remove_service",
+            json!({ "connectionId": connection, "name": "Grafana" }),
+        ),
+        (
+            "open_service",
+            json!({ "connectionId": connection, "index": 0 }),
+        ),
+        ("copy_service", json!({ "index": 0, "name": "Grafana" })),
+        ("set_automatic_proxy", json!({ "enabled": 1 })),
+        ("set_automatic_update_check", json!({})),
+        ("sign_in", json!({ "connectionId": connection })),
+        ("cancel_sign_in", json!({})),
+        ("sign_out", json!({ "organizationId": null })),
+    ] {
+        let refused = app.invoke(command, arguments).unwrap_err();
+        let message = refused.as_str().unwrap_or_default();
+        assert!(
+            message.starts_with("invalid args `") && message.contains(command),
+            "{command}: {refused}"
+        );
+    }
+
+    let after = app.invoke("get_view", json!({})).unwrap();
+    assert_eq!(after["organizations"].as_array().unwrap().len(), 1);
+    assert_eq!(after["organizations"][0]["name"], "Acme");
+    assert_eq!(after["organizations"][0]["session"], "signedOut");
+    assert_eq!(fs::read(&file).unwrap(), saved);
+    assert_eq!(app.case.networksetup.changes(), Vec::<String>::new());
+}
+
+#[test]
+fn closing_the_main_window_keeps_the_app_and_its_window() {
+    let app = mock_app();
+    WebviewWindowBuilder::new(&app, MAIN, Default::default())
+        .build()
+        .unwrap();
+    WebviewWindowBuilder::new(&app, super::super::menu_bar::LABEL, Default::default())
+        .build()
+        .unwrap();
+    // Whether the close was asked for, and whether the window was still there afterwards.
+    let result = Arc::new(Mutex::new(None));
+    let seen = result.clone();
+    let (mut asked, mut rounds) = (false, 0);
+
+    // The mock event loop handles one message a round, a second apart, and ends once no
+    // window is left. Without a close request it ends after a minute instead of hanging.
+    app.run(move |app, event| match event {
+        tauri::RunEvent::Ready => app.get_webview_window(MAIN).unwrap().close().unwrap(),
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { .. },
+            ..
+        } if label == MAIN => asked = true,
+        tauri::RunEvent::MainEventsCleared if seen.lock().unwrap().is_none() => {
+            rounds += 1;
+            if asked || rounds > 60 {
+                *seen.lock().unwrap() = Some((asked, app.get_webview_window(MAIN).is_some()));
+                for window in app.webview_windows().into_values() {
+                    window.destroy().unwrap();
+                }
+            }
+        }
+        _ => {}
+    });
+
+    assert_eq!(*result.lock().unwrap(), Some((true, true)));
 }
