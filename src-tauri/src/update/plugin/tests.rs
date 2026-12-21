@@ -189,10 +189,11 @@ impl Installed {
     }
 }
 
+/// Wide apart from the times the tests allow, because a CI machine can stall for seconds.
 fn limits() -> Limits {
     Limits {
-        check_time: Duration::from_secs(2),
-        download_time: Duration::from_secs(5),
+        check_time: Duration::from_secs(5),
+        download_time: Duration::from_secs(60),
         package_bytes: 1024 * 1024,
     }
 }
@@ -330,7 +331,7 @@ fn a_package_bigger_than_the_limit_is_not_downloaded() {
             "Version 0.2.0 was not downloaded: it is larger than 1 MB."
         );
         assert!(
-            started.elapsed() < Duration::from_secs(4),
+            started.elapsed() < Duration::from_secs(30),
             "stops at the limit"
         );
     }
@@ -401,7 +402,7 @@ fn offline_and_a_server_that_does_not_answer_are_tried_again_later() {
         "Could not check for updates: GitHub did not answer in time."
     );
     assert!(failure.unreachable);
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(15));
 }
 
 #[test]

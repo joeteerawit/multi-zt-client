@@ -24,6 +24,7 @@ const SCRIPT: &str = r#"#!/bin/sh
 state='STATE'
 key() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n'; }
 value() { f="$state/$1-$(key "$2")"; if [ -f "$f" ]; then cat "$f"; else printf '%s' "$3"; fi; }
+put() { f="$state/$1-$(key "$2")"; printf '%s' "$3" > "$f.tmp"; mv "$f.tmp" "$f"; }
 known() { grep -qxF -e "$1" -e "*$1" "$state/services"; }
 invalid() { echo '** Error: The parameters were not valid.'; exit 4; }
 case "$1" in
@@ -53,12 +54,12 @@ case "$1" in
     known "$2" || invalid
     if [ "$1" = -setautoproxyurl ]; then
       [ -n "$3" ] || invalid
-      printf '%s' "$3" > "$state/url-$(key "$2")"
-      printf Yes > "$state/auto-$(key "$2")"
+      put url "$2" "$3"
+      put auto "$2" Yes
     else
       case "$3" in
-        on) printf Yes > "$state/auto-$(key "$2")" ;;
-        off) printf No > "$state/auto-$(key "$2")" ;;
+        on) put auto "$2" Yes ;;
+        off) put auto "$2" No ;;
         *) invalid ;;
       esac
     fi ;;
@@ -98,7 +99,8 @@ impl FakeNetworksetup {
     pub fn networksetup(&self) -> Networksetup {
         Networksetup {
             program: self.program(),
-            timeout: Duration::from_secs(2),
+            // Longer than the app's own limit: a loaded test machine can stall for seconds.
+            timeout: Duration::from_secs(60),
         }
     }
 

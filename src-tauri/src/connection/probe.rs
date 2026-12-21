@@ -11,8 +11,8 @@ fn local(port: u16) -> SocketAddr {
 
 /// How long a port must stay taken before it counts. macOS cannot start a program and close our
 /// sockets for it in one step, so a cloudflared starting right now can hold a port we just
-/// closed for a moment, about 1 ms.
-const TAKEN: Duration = Duration::from_millis(100);
+/// closed for a moment: about 1 ms, longer on a busy Mac.
+const TAKEN: Duration = Duration::from_millis(500);
 
 /// Listens on the port, unless it stays taken.
 pub fn listen(port: u16) -> io::Result<TcpListener> {

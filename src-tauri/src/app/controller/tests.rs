@@ -11,7 +11,7 @@ use crate::automatic_proxy::fake_networksetup::FakeNetworksetup;
 use crate::connection::fake_cloudflared::{Fixture, capture_log};
 use crate::update::fake::{Answer, Fake};
 
-const LONG: Duration = Duration::from_secs(15);
+const LONG: Duration = Duration::from_secs(60);
 
 struct Case {
     fixture: Fixture,

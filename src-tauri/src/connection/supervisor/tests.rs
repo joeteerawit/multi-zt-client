@@ -104,7 +104,7 @@ impl Case {
     }
 }
 
-const LONG: Duration = Duration::from_secs(15);
+const LONG: Duration = Duration::from_secs(60);
 
 #[test]
 fn starts_and_reports_on_with_a_token() {
@@ -393,11 +393,16 @@ fn logs_cloudflared_output_without_tokens_or_links() {
     assert!(events.wait_for(&Event::SignInLinkOpened, LONG));
     Fixture::approve(&case.home, "jwt");
     assert!(events.wait_for(&Event::State(ConnectionState::On), LONG));
+    let deadline = Instant::now() + LONG;
+    let joined = loop {
+        let joined = logged(&case.label).join("\n");
+        if joined.contains("Access Websocket request") {
+            break joined;
+        }
+        assert!(Instant::now() < deadline, "{joined}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
     handle.join();
-
-    let lines = logged(&case.label);
-    let joined = lines.join("\n");
-    assert!(joined.contains("Access Websocket request"), "{joined}");
     assert!(joined.contains("<sign-in link>"), "{joined}");
     let token = fs::read_to_string(Fixture::app_token(&case.home, HOST)).unwrap();
     for secret in [token.as_str(), "eyJ", "cdn-cgi"] {

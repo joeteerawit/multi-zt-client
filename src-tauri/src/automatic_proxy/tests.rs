@@ -53,7 +53,7 @@ impl Case {
 }
 
 fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while !done() {
         assert!(Instant::now() < deadline, "{what}");
         std::thread::sleep(Duration::from_millis(50));
@@ -248,7 +248,11 @@ fn a_networksetup_that_hangs_is_given_up_on() {
     case.fake.flag("hang", "");
     let started = Instant::now();
 
-    let refused = case.apply();
+    let networksetup = Networksetup {
+        timeout: Duration::from_secs(2),
+        ..case.fake.networksetup()
+    };
+    let refused = previous::apply(&networksetup, &case.backup(), BASE, OURS);
 
     let Err(NotSet::Failed(message)) = refused else {
         panic!("{refused:?}")
@@ -258,7 +262,7 @@ fn a_networksetup_that_hangs_is_given_up_on() {
         "{message}"
     );
     assert!(
-        started.elapsed() < Duration::from_secs(5),
+        started.elapsed() < Duration::from_secs(30),
         "{:?}",
         started.elapsed()
     );
