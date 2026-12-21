@@ -8,6 +8,8 @@ import { Overview } from "../organization/Overview";
 import { OrganizationPage } from "../organization/OrganizationPage";
 import { OrganizationSheet } from "../organization/OrganizationSheet";
 import { ConnectionSheet } from "../connection/ConnectionSheet";
+import { ServiceSheet } from "../service/ServiceSheet";
+import { AutomaticProxyQuestion } from "../automaticProxy/AutomaticProxyQuestion";
 
 type Page = { kind: "overview" } | { kind: "organization"; id: string } | { kind: "settings" };
 
@@ -15,7 +17,9 @@ type SheetState =
   | { kind: "addOrganization" }
   | { kind: "editOrganization"; id: string }
   | { kind: "addConnection"; organizationId: string }
-  | { kind: "editConnection"; organizationId: string; connectionId: string };
+  | { kind: "editConnection"; organizationId: string; connectionId: string }
+  | { kind: "addService"; connectionId: string }
+  | { kind: "editService"; connectionId: string; index: number; name: string };
 
 /** The main window: sidebar, toolbar, content, and the sheets over it. */
 export function App() {
@@ -24,6 +28,8 @@ export function App() {
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [report, setReport] = useState<string | null>(null);
   const showReport = useCallback((message: string) => setReport(message), []);
+  // A proxy problem stays until it changes or the person dismisses it.
+  const [dismissed, setDismissed] = useState<string | null>(null);
 
   if (!view) return null;
   const organization =
@@ -49,13 +55,25 @@ export function App() {
               {view.storageProblem}
             </p>
           )}
+          {view.automaticProxy.problem && view.automaticProxy.problem !== dismissed && (
+            <div className="report" role="alert">
+              <span>{view.automaticProxy.problem}</span>
+              <button
+                type="button"
+                className="push"
+                onClick={() => setDismissed(view.automaticProxy.problem)}
+              >
+                OK
+              </button>
+            </div>
+          )}
           {shown.kind === "overview" && (
             <Overview
               organizations={view.organizations}
               onAdd={() => setSheet({ kind: "addOrganization" })}
             />
           )}
-          {shown.kind === "settings" && <Settings />}
+          {shown.kind === "settings" && <Settings automaticProxy={view.automaticProxy} />}
           {organization && (
             <OrganizationPage
               organization={organization}
@@ -70,11 +88,26 @@ export function App() {
                   connectionId: connection.id,
                 })
               }
+              onAddService={(connection) =>
+                setSheet({ kind: "addService", connectionId: connection.id })
+              }
+              onEditService={(connection, index) =>
+                setSheet({
+                  kind: "editService",
+                  connectionId: connection.id,
+                  index,
+                  name: connection.services[index].name,
+                })
+              }
             />
           )}
         </div>
       </div>
-      {sheet && <SheetHost view={view} sheet={sheet} onClose={() => setSheet(null)} onPage={setPage} />}
+      {sheet ? (
+        <SheetHost view={view} sheet={sheet} onClose={() => setSheet(null)} onPage={setPage} />
+      ) : (
+        view.automaticProxy.ask && <AutomaticProxyQuestion />
+      )}
     </ReportContext.Provider>
   );
 }
@@ -91,6 +124,8 @@ function SheetHost({
   onPage: (page: Page) => void;
 }) {
   const find = (id: string) => view.organizations.find((o) => o.id === id);
+  const findConnection = (id: string) =>
+    view.organizations.flatMap((o) => o.connections).find((c) => c.id === id);
   switch (sheet.kind) {
     case "addOrganization":
       return (
@@ -130,6 +165,17 @@ function SheetHost({
       return (
         <ConnectionSheet organization={organization} connection={connection} onClose={onClose} />
       );
+    }
+    case "addService": {
+      const found = findConnection(sheet.connectionId);
+      if (!found) return null;
+      return <ServiceSheet connection={found} onClose={onClose} />;
+    }
+    case "editService": {
+      const found = findConnection(sheet.connectionId);
+      // Changed meanwhile: nothing to edit.
+      if (!found || found.services[sheet.index]?.name !== sheet.name) return null;
+      return <ServiceSheet connection={found} index={sheet.index} onClose={onClose} />;
     }
   }
 }

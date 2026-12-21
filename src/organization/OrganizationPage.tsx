@@ -6,7 +6,7 @@ import { ToolButton, ToolGroup, Toolbar } from "../app/Toolbar";
 import { PencilIcon, PlusIcon } from "../app/icons";
 import type { Connection } from "../connection";
 import { ConnectionControl, connectionStatus } from "../connection/ConnectionControl";
-import { serviceAddress, serviceKind } from "../service";
+import { ServiceRow } from "../service/ServiceRow";
 
 function subtitle(organization: Organization): string {
   switch (organization.session) {
@@ -31,11 +31,15 @@ export function OrganizationPage({
   onEdit,
   onAddConnection,
   onEditConnection,
+  onAddService,
+  onEditService,
 }: {
   organization: Organization;
   onEdit: () => void;
   onAddConnection: () => void;
   onEditConnection: (connection: Connection) => void;
+  onAddService: (connection: Connection) => void;
+  onEditService: (connection: Connection, index: number) => void;
 }) {
   const run = useRun();
   const id = organization.id;
@@ -86,6 +90,15 @@ export function OrganizationPage({
                 >
                   <PencilIcon />
                 </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={`Add service to ${connection.name}`}
+                  title={`Add service to ${connection.name}`}
+                  onClick={() => onAddService(connection)}
+                >
+                  <PlusIcon />
+                </button>
                 <ConnectionControl organization={organization} connection={connection} />
               </div>
               <ul className="group">
@@ -94,12 +107,14 @@ export function OrganizationPage({
                     <span className="secondary">No services</span>
                   </li>
                 )}
-                {connection.services.map((service) => (
-                  <li key={`${service.kind}:${service.name}`} className="row">
-                    <span className="service-name">{service.name}</span>
-                    <span className="service-kind">{serviceKind(service)}</span>
-                    <code className="address">{serviceAddress(service, connection.localPort)}</code>
-                  </li>
+                {connection.services.map((service, index) => (
+                  <ServiceRow
+                    // Names can repeat in a file from an earlier version.
+                    key={`${index}:${service.kind}:${service.name}`}
+                    connection={connection}
+                    index={index}
+                    onEdit={() => onEditService(connection, index)}
+                  />
                 ))}
               </ul>
             </section>

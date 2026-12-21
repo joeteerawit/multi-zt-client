@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { AutomaticProxy } from "../automaticProxy";
 import type { ConnectionDraft } from "../connection";
 import type { Organization, OrganizationDraft } from "../organization";
+import type { Service } from "../service";
 
 /** What the window and the menu bar show, as the app sends it. */
 export interface View {
   organizations: Organization[];
   storageProblem: string | null;
+  automaticProxy: AutomaticProxy;
 }
 
 export type Field =
@@ -17,7 +20,11 @@ export type Field =
   | "localPort"
   | "addressPatterns"
   | "services"
-  | "profile";
+  | "profile"
+  | "serviceName"
+  | "url"
+  | "host"
+  | "port";
 
 export interface Problem {
   field: Field;
@@ -65,6 +72,18 @@ export const backend = {
     invoke<void>("remove_connection", { organizationId, connectionId }),
   setConnectionOn: (connectionId: string, on: boolean) =>
     invoke<void>("set_connection_on", { connectionId, on }),
+  addService: (connectionId: string, service: Service) =>
+    invoke<void>("add_service", { connectionId, service }),
+  /** `index` and `name` say which Service, as the window saw it. */
+  updateService: (connectionId: string, index: number, name: string, service: Service) =>
+    invoke<void>("update_service", { connectionId, index, name, service }),
+  removeService: (connectionId: string, index: number, name: string) =>
+    invoke<void>("remove_service", { connectionId, index, name }),
+  openService: (connectionId: string, index: number, name: string) =>
+    invoke<void>("open_service", { connectionId, index, name }),
+  copyService: (connectionId: string, index: number, name: string) =>
+    invoke<void>("copy_service", { connectionId, index, name }),
+  setAutomaticProxy: (enabled: boolean) => invoke<void>("set_automatic_proxy", { enabled }),
   signIn: (organizationId: string, connectionId?: string) =>
     invoke<void>("sign_in", { organizationId, connectionId: connectionId ?? null }),
   cancelSignIn: (organizationId: string) => invoke<void>("cancel_sign_in", { organizationId }),

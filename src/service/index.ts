@@ -3,15 +3,19 @@
  * Kubernetes cluster.
  */
 export type Service =
-  /** Opened in the browser. */
+  /** Opened in the browser. Its host goes through the Connection. */
   | { kind: "webApp"; name: string; url: string }
-  /** Reached on `127.0.0.1:localPort`, for clients that cannot use a proxy. */
+  /** Reached on `127.0.0.1:localPort`, which the app forwards through the Connection. */
   | { kind: "database"; name: string; host: string; port: number; localPort: number }
-  /** Reached through the Connection's local proxy. */
+  /** Reached through the Connection's local proxy. Its host goes through the Connection. */
   | { kind: "kubernetesCluster"; name: string; server: string };
 
-export function serviceKind(service: Service): string {
-  switch (service.kind) {
+export type ServiceKind = Service["kind"];
+
+export const SERVICE_KINDS: ServiceKind[] = ["webApp", "database", "kubernetesCluster"];
+
+export function kindName(kind: ServiceKind): string {
+  switch (kind) {
     case "webApp":
       return "Web app";
     case "database":
@@ -21,16 +25,20 @@ export function serviceKind(service: Service): string {
   }
 }
 
+export function serviceKind(service: Service): string {
+  return kindName(service.kind);
+}
+
 /**
- * The address shown for a Service. A database shows where it is, not a local port: local
- * ports for databases are not built yet.
+ * The address shown for a Service: a web app's host, a database's local port, and the
+ * Connection's proxy for a Kubernetes cluster.
  */
 export function serviceAddress(service: Service, proxyPort: number): string {
   switch (service.kind) {
     case "webApp":
       return hostOf(service.url);
     case "database":
-      return `${service.host}:${service.port}`;
+      return `127.0.0.1:${service.localPort}`;
     case "kubernetesCluster":
       return `socks5://127.0.0.1:${proxyPort}`;
   }

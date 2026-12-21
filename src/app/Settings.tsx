@@ -3,9 +3,13 @@ import { backend, type Settings as SettingsData } from "./backend";
 import { useRun } from "./report";
 import { Toolbar } from "./Toolbar";
 import { Switch } from "../connection/Switch";
+import type { AutomaticProxy } from "../automaticProxy";
 
-/** Settings: Open at Login, versions, and the logs. The app follows the Mac's appearance. */
-export function Settings() {
+/**
+ * Settings: Open at Login, the Automatic Proxy, versions, and the logs. The app follows the
+ * Mac's appearance.
+ */
+export function Settings({ automaticProxy }: { automaticProxy: AutomaticProxy }) {
   const run = useRun();
   const [settings, setSettings] = useState<SettingsData | null>(null);
   useEffect(() => {
@@ -38,7 +42,24 @@ export function Settings() {
                 />
               )}
             </li>
+            <li className="row">
+              <span className="row-label">Set the Automatic Proxy</span>
+              <span className="row-value secondary">
+                {automaticProxy.active ? "In use" : automaticProxy.setting ? "Not in use" : ""}
+              </span>
+              <Switch
+                checked={automaticProxy.setting === true}
+                label="Set the Automatic Proxy"
+                onChange={(enabled) => run(() => backend.setAutomaticProxy(enabled))}
+              />
+            </li>
           </ul>
+          <p className="note">
+            While a connection is on, browsers and other apps that follow the Mac’s Automatic
+            Proxy reach your organizations’ addresses through it. The earlier setting comes back
+            when the last connection turns off or the app quits.
+          </p>
+          {automaticProxy.problem && <p className="note problem">{automaticProxy.problem}</p>}
         </section>
         <section aria-label="About">
           <div className="group-heading">

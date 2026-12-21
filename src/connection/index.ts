@@ -18,6 +18,8 @@ export interface ConnectionDraft {
  */
 export interface Connection extends ConnectionDraft {
   id: string;
+  /** What is wrong with each Service, by index, or `null`. */
+  serviceProblems: (string | null)[];
   on: boolean;
   state: ConnectionState;
   /** Why it failed or why its port is taken. */
