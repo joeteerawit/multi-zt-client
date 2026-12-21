@@ -237,7 +237,7 @@ mod tests {
             assert!(service.check().is_ok(), "{service:?}");
         }
 
-        let bad: [(Service, Field); 10] = [
+        let bad: [(Service, Field); 13] = [
             (
                 Service::WebApp {
                     name: " ".into(),
@@ -245,6 +245,21 @@ mod tests {
                 },
                 Field::ServiceName,
             ),
+            (
+                Service::WebApp {
+                    name: "Grafana".into(),
+                    url: " ".into(),
+                },
+                Field::Url,
+            ),
+            (
+                Service::KubernetesCluster {
+                    name: "Staging".into(),
+                    server: "".into(),
+                },
+                Field::Url,
+            ),
+            (database(" ", 5432, 15432), Field::Host),
             (
                 Service::WebApp {
                     name: "Grafana".into(),

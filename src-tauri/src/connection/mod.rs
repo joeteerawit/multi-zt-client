@@ -285,6 +285,64 @@ mod tests {
     }
 
     #[test]
+    fn problems_of_a_pattern_or_a_service_say_which_one() {
+        let mut draft = draft();
+        draft
+            .address_patterns
+            .push(AddressPattern("grafana internal".into()));
+        draft.services = vec![
+            Service::WebApp {
+                name: "Grafana".into(),
+                url: "ftp://grafana.internal.acme.example".into(),
+            },
+            Service::Database {
+                name: " ".into(),
+                host: "10.0.20.5".into(),
+                port: 5432,
+                local_port: 42001,
+            },
+            Service::Database {
+                name: "Orders".into(),
+                host: "10.0.20.5".into(),
+                port: 5432,
+                local_port: 42002,
+            },
+            Service::Database {
+                name: "Billing".into(),
+                host: "10.0.20.6".into(),
+                port: 5432,
+                local_port: 42002,
+            },
+        ];
+
+        let problems = draft.check().expect_err("invalid");
+
+        let fields: Vec<Field> = problems.iter().map(|problem| problem.field).collect();
+        assert_eq!(
+            fields,
+            [
+                Field::AddressPatterns,
+                Field::Services,
+                Field::Services,
+                Field::Services
+            ],
+            "{problems:?}"
+        );
+        let messages: Vec<&str> = problems[1..]
+            .iter()
+            .map(|problem| problem.message.as_str())
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "Grafana: \"ftp://grafana.internal.acme.example\" is not an http or https address.",
+                "A service: Enter a name for the service.",
+                "Billing: Port 42002 is used by Orders.",
+            ]
+        );
+    }
+
+    #[test]
     fn accepts_the_port_range_ends() {
         for port in [1024, 65535] {
             let mut draft = draft();

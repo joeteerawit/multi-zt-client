@@ -442,6 +442,36 @@ mod tests {
     }
 
     #[test]
+    fn a_profile_needs_connections_with_names_of_their_own() {
+        let empty = OrganizationDraft {
+            name: "Globex".into(),
+            connections: vec![],
+        };
+        assert_eq!(
+            empty.check(&[]),
+            Err(vec![Problem::new(
+                Field::Profile,
+                "An organization needs at least one connection."
+            )])
+        );
+
+        let twice = OrganizationDraft {
+            name: "Globex".into(),
+            connections: vec![
+                draft("Nonprod", 42001, "*.internal.globex.example"),
+                draft("nonprod", 42002, "*.prod.globex.example"),
+            ],
+        };
+        assert_eq!(
+            twice.check(&[]),
+            Err(vec![Problem::new(
+                Field::Profile,
+                "nonprod: There are two connections called nonprod."
+            )])
+        );
+    }
+
+    #[test]
     fn organization_names_are_unique() {
         let problem = check_organization_name(&[acme()], None, " acme ").expect_err("taken");
         assert_eq!(problem.field, Field::OrganizationName);
