@@ -44,7 +44,7 @@ flowchart LR
   T -. everything else .-> I["Internet"]
 ```
 
-- **No network takeover.** No virtual interface, no routes, no admin rights. Only what you send to a local port goes through it.
+- **No network takeover.** No virtual interface, no routes. With your yes, the app sets the Mac's Automatic Proxy while a Connection is on, so browsers send only your organizations' names through it, and puts the earlier setting back afterwards. Everything else goes straight to the internet.
 - **Same IP ranges are fine.** Every Connection has its own port, so two `10.0.0.0/16` networks never meet.
 - **Separate logins.** Each organization has its own session and its own token directory. One cannot use the other's.
 - **The organization stays in charge.** Who may connect is decided by its Cloudflare Access policy, and what they may reach by an allow list on its side.
@@ -110,7 +110,7 @@ Opening `https://connect-nonprod.acme.example` in a private browser window must 
 1. Click **+**.
 2. Type a name, then the hostname your administrator gave you. The app suggests a free local port.
 3. Under **Addresses**, list the names that belong to this network, for example `*.internal.acme.example`.
-   They are saved for now; they take effect once the browser support below is built.
+   The most specific one wins, and `*.internal.acme.example` does not cover `internal.acme.example` itself.
 4. Click **Add and Sign In**. Your browser opens the organization's own login page. Sign in and click **Approve**.
 
 Administrators can hand out a [Profile file](docs/profile-format.md) instead. It fills in the form and never contains a secret.
@@ -122,14 +122,26 @@ Administrators can hand out a [Profile file](docs/profile-format.md) instead. It
   <img alt="Organization page listing its connections and services" src="docs/images/organization-light.png" width="780">
 </picture>
 
-The switch turns a Connection on. With its local port, `41001` here:
+The switch turns a Connection on. The first time, the app asks whether it may set the Mac's Automatic
+Proxy. Say yes, and then:
+
+- **Browsers** (Safari, Chrome, and Firefox with its default "Use system proxy settings") open
+  `https://grafana.internal.acme.example` through the right Connection by its name. Nothing to type.
+- **Services** are listed under their Connection. Add one with **+** in the Connection's heading:
+  - a **web app**: **Open** shows it in your browser while the Connection is on. Its host goes through
+    the Connection without adding it to Addresses.
+  - a **database**: the app gives it a local port. **Copy** gives `127.0.0.1:15432`; point any client
+    at it, for example `psql -h 127.0.0.1 -p 15432 -U you orders`. The user name and password stay
+    in your client.
+  - a **Kubernetes cluster**: **Copy** gives a command that adds the proxy to the clusters in your
+    kubeconfig with that server. Paste it in Terminal. It runs
+    `kubectl config set-cluster <name> --proxy-url=socks5://127.0.0.1:41001` and changes nothing if no
+    cluster has that server.
+
+Programs that ignore the Automatic Proxy, such as `curl`, use the Connection's local port, `41001` here:
 
 ```sh
-# a web app that has no public address
 curl --socks5-hostname 127.0.0.1:41001 http://wiki.internal.acme.example
-
-# Kubernetes: add the proxy to that cluster in your kubeconfig
-kubectl config set-cluster acme-staging --proxy-url=socks5://127.0.0.1:41001
 ```
 
 Now add *Globex* the same way and leave both on.
@@ -148,14 +160,21 @@ Closing the window keeps the Connections on. The menu bar has the same switches.
 | Several organizations connected at once | Works |
 | Sign in with the browser, silent renewal, notice when a session ends | Works |
 | Menu bar, light and dark | Works |
-| Browser picks the right Connection by name | Planned |
-| Local ports for databases such as PostgreSQL | Planned |
+| Browser picks the right Connection by name | Works |
+| Local ports for databases such as PostgreSQL | Works |
+| Open and Copy for Services | Works |
+| Pinned Services | Planned |
 | Signed installer and automatic updates | Planned |
 
 ## Good to know
 
 - TCP only. No UDP and no ping.
-- Programs that cannot use a SOCKS5 proxy, such as `psql`, need a local port forward on top for now.
+- A name of a Connection that is off does not go over the internet instead: the request fails.
+- The app leaves the Automatic Proxy alone if the Mac already has another proxy, and says so. A Mac
+  user who may not change network settings gets no browser support; the Connections still work.
+- The earlier Automatic Proxy comes back when the last Connection turns off and when the app quits,
+  even if it is killed. If it ever stays behind, `networksetup -setautoproxystate "Wi-Fi" off` turns
+  it off (use your network service's name, from `networksetup -listallnetworkservices`).
 - Access policies that check the device through the Cloudflare One Client will not pass. If your organization requires that client, keep using it.
 - Cloudflare notes that long-lived connections through `cloudflared` may close unexpectedly. The app reconnects, but a program using the connection may have to retry.
 - Ask before you use this with an organization that is not yours. The tunnel side needs their administrator anyway.

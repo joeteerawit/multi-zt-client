@@ -82,16 +82,19 @@ specific pattern wins, so it goes through Prod ([ADR 0003](adr/0003-proxy-auto-c
 | `connections[].name` | string | Name of the Connection, for example `Nonprod`. |
 | `connections[].hostname` | string | The Access hostname the administrator published for this Connection. |
 | `connections[].localPort` | number | Loopback port of the Connection's local proxy. |
-| `connections[].addressPatterns` | array of strings | Full names (`grafana.internal.acme.example`) or wildcards (`*.internal.acme.example`) sent through this Connection. |
+| `connections[].addressPatterns` | array of strings | Full names (`grafana.internal.acme.example`) or wildcards (`*.internal.acme.example`) sent through this Connection. A wildcard matches names under it at any depth, not the name itself. |
 | `connections[].services` | array | Services reached through this Connection. |
 
 Each Service has a `kind` and a `name`, plus fields for its kind:
 
 | `kind` | Fields | Shown as |
 | --- | --- | --- |
-| `webApp` | `url` | Opened in the browser. |
-| `database` | `host`, `port`, `localPort` | `127.0.0.1:localPort`, for clients that cannot use a proxy. |
-| `kubernetesCluster` | `server` | The Connection's proxy, `socks5://127.0.0.1:<localPort>`. |
+| `webApp` | `url` (`http` or `https`) | Opened in the browser. Its host goes through the Connection. |
+| `database` | `host` (a name or an IPv4 or IPv6 address), `port`, `localPort` (1024 or higher) | `127.0.0.1:localPort`, which the app forwards to `host:port` through the Connection, for clients that cannot use a proxy. |
+| `kubernetesCluster` | `server` (`https`) | The Connection's proxy, `socks5://127.0.0.1:<localPort>`. Its host goes through the Connection. |
+
+The host of a web app or a Kubernetes cluster counts as a full-name Address Pattern of its
+Connection, so it does not need to be listed in `addressPatterns` too.
 
 ## Rules
 
@@ -100,5 +103,8 @@ Each Service has a `kind` and a `name`, plus fields for its kind:
   "unsupported profile version N" instead of naming a field this build does not know.
 - A Profile holds no runtime state: `session` on the organization and `state` on a Connection are
   rejected like any other unknown field.
-- Saving fails if an address pattern is already used by another Connection
+- Saving fails if an address pattern or the host of a web app or Kubernetes cluster is already
+  used by another Connection, if a local port is already used by a Connection or a database, or
+  if one Connection has two Services with the same name
   ([ADR 0003](adr/0003-proxy-auto-config.md)).
+- A Service holds no user name or password: URLs with them are rejected.

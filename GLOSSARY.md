@@ -28,8 +28,16 @@ _Avoid_: Domain, route, rule, host filter
 
 **Service**:
 A destination the person uses through a Connection, such as a web app, a database or a Kubernetes
-cluster.
+cluster. A database has a local port; the host of a web app or a cluster goes through its
+Connection.
 _Avoid_: Resource, application, target, endpoint
+
+### The Mac
+
+**Automatic Proxy**:
+The macOS setting that points browsers at a proxy auto-config file. With the person's yes, the app
+sets it to its own file while a Connection is on, and puts the earlier setting back afterwards.
+_Avoid_: PAC, system proxy, proxy settings
 
 ### Sharing
 

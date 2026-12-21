@@ -13,12 +13,11 @@ The words on screen follow the [glossary](../GLOSSARY.md).
 | Add Organization | [Add](design/Add.png) | [Add-Dark](design/Add-Dark.png) |
 | Menu bar | [Menu](design/Menu.png) | [Menu-Dark](design/Menu-Dark.png) |
 | Settings | no mockup yet | no mockup yet |
+| Service sheet, Automatic Proxy question | no mockup yet | no mockup yet |
 
-Built: everything on this page except what is marked _(not built)_. Not built yet are the
-Automatic Proxy ([ADR 0003](adr/0003-proxy-auto-config.md)), local ports for databases, opening
-or copying Services, Pinned Services and updates; those controls are not shown, so nothing on
-screen does nothing. States marked _(not drawn)_ have no mockup yet; they describe the built
-behaviour until one exists.
+Built: everything on this page except what is marked _(not built)_. Not built yet are Pinned
+Services and updates; those controls are not shown, so nothing on screen does nothing. States
+marked _(not drawn)_ have no mockup yet; they describe the built behaviour until one exists.
 
 ## Window
 
@@ -56,6 +55,9 @@ States:
   heading says `Session ended` instead of the email (Globex in the mockup).
 - **No pinned Services** _(not drawn)_: the Pinned Services section is not shown.
 - **Saved file damaged** _(not drawn)_: a notice under the toolbar says where the file was kept.
+- **Another proxy, or a restore that failed** _(not drawn)_: a notice under the toolbar, on every
+  page, says which network service has which proxy, or which earlier setting was not restored,
+  with **OK** to hide it ([ADR 0003](adr/0003-proxy-auto-config.md)).
 
 ## Organization
 
@@ -66,11 +68,22 @@ The subtitle also says when the Session ends: `Signed in as sam@acme.example, un
 
 Content: one grouped list per Connection. The heading shows the Connection name,
 `Local proxy 127.0.0.1:41001`, an **Edit** button (pencil, labelled `Edit Nonprod`,
-_not drawn_) and the Connection's switch. Each row is a Service: name, kind
-(Web app, PostgreSQL, Kubernetes), address in monospace, and **Open** for web apps or **Copy** for
-the rest _(not built)_. A database shows `127.0.0.1:<local port>`; a Kubernetes cluster shows the
-Connection's `socks5://` proxy. Until database local ports exist, a database shows its own
-`host:port`, and its kind is `Database`, because a Profile does not name the engine.
+_not drawn_), an **Add service** button (`+`, labelled `Add service to Nonprod`, _not drawn_) and
+the Connection's switch. Each row is a Service: name, kind (Web app, Database, Kubernetes),
+address in monospace, **Open** for web apps or **Copy** for the rest, and an **Edit** pencil
+(labelled `Edit Grafana`, _not drawn_). A web app shows its host; a database shows
+`127.0.0.1:<local port>`, and its kind is `Database`, because a Profile does not name the engine;
+a Kubernetes cluster shows the Connection's `socks5://` proxy.
+
+- **Open** opens the web app's saved URL in the default browser. It is enabled only while its
+  Connection is On; the app never turns a Connection on because of a button.
+- **Copy** always works. For a database it copies `127.0.0.1:<local port>`; for a Kubernetes
+  cluster, a shell command that sets `--proxy-url=socks5://127.0.0.1:<port>` on the clusters in
+  the person's kubeconfig whose server is the cluster's (the app never edits kubeconfig files).
+  The button says `Copied` for two seconds and a screen reader hears `Copied 127.0.0.1:15432.`
+- **A Service's problem** _(not drawn)_ shows on a line under its row in bold secondary text: a
+  local port another app holds, or a clash from a file saved by an earlier version. Only that
+  Service is affected; the Connection and the other Services keep working.
 
 Without an organization token, a footnote says that each Connection signs in on its own.
 
@@ -103,6 +116,23 @@ drawn)_. A Profile's other Connections and all its Services are kept when it is 
 Keyboard: Escape cancels, Return is the default button, Tab stays in the sheet, and focus goes
 back to where it was.
 
+## Service sheet _(not drawn)_
+
+The same sheet, 480 wide. **Add Service to Nonprod** first shows only **Kind**: Web app
+(`Opened in the browser`), Database (`A local port for any client`) and Kubernetes (`A proxy for
+kubectl`), as radio buttons. Choosing one shows its fields below, label left and value right:
+
+- **Web app**: Name, Address (`https://grafana.internal.acme.example`).
+- **Database**: Name, Host (a name or an IPv4 or IPv6 address), Port, Local port (a free one is
+  suggested). It asks for no user name or password.
+- **Kubernetes**: Name, Server (`https://k8s.internal.acme.example:6443`).
+
+A hint under the fields says what the kind does. **Add** is disabled until every field has
+something in it. **Edit Service** keeps the kind, and has **Remove Service…** on the left, which
+asks first. Problems show under the fields like in the other sheets: a name the Connection
+already has, a host another Connection uses, a local port used by a Connection, another database
+or another app.
+
 States:
 
 - **Empty** _(not drawn)_: **Add and Sign In** is disabled until Name, Hostname and Local port are filled in.
@@ -131,12 +161,21 @@ States:
 Closing the window keeps the app and its Connections running; the Dock icon and **Open Multi ZT
 Client** bring it back. **Quit and Disconnect All** and Cmd-Q stop every Connection and quit.
 
+## Automatic Proxy question _(not drawn)_
+
+The first time a Connection is on, and no other sheet is open, a sheet asks
+**Let browsers use your connections?** It explains that the app sets the Mac's Automatic Proxy
+while a connection is on, that everything else stays direct, and that the earlier setting comes
+back. Buttons: **Don't Change** and **Set Automatic Proxy** (default). Escape is Don't Change.
+Nothing changes until the person answers ([ADR 0003](adr/0003-proxy-auto-config.md)).
+
 ## Settings
 
 No mockup yet. It uses grouped lists with label left and value right: **General** with
-`Open at login` (a switch, off at first), **About** with the app and cloudflared versions, and
-**Logs** with **Show Logs**, which opens the log folder. It has no theme option: the app follows
-the Mac.
+`Open at login` (a switch, off at first) and `Set the Automatic Proxy` (a switch, `In use` beside
+it while the Mac points at the app, with a note under the group and the last problem, if any),
+**About** with the app and cloudflared versions, and **Logs** with **Show Logs**, which opens the
+log folder. It has no theme option: the app follows the Mac.
 
 ## Connection states
 
