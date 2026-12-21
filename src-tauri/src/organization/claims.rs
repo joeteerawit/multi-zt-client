@@ -35,6 +35,9 @@ pub struct ServiceProblem {
 pub struct Claims {
     /// In saved order. Each name appears once.
     pub names: Vec<Claim>,
+    /// The Connections' own hostnames. The browser signs in there before the Connection works,
+    /// so they are never sent through one, whatever the patterns say.
+    pub entrances: Vec<String>,
     problems: HashMap<(String, usize), ServiceProblem>,
 }
 
@@ -58,6 +61,9 @@ impl Claims {
 
         for (label, connection) in all() {
             ports.entry(connection.local_port).or_insert(label.clone());
+            claims
+                .entrances
+                .push(connection.hostname.to_ascii_lowercase());
             for pattern in &connection.address_patterns {
                 let valid =
                     AddressPattern::parse(&pattern.0).is_ok_and(|parsed| parsed == *pattern);

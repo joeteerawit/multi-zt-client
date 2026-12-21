@@ -23,6 +23,8 @@ internet. Every internal service is private and reached only through the app.
   its Connection without being repeated in Addresses, and it beats another Connection's wildcard.
 - **One name, one Connection.** The same Address Pattern or Service host in two Connections
   cannot be saved, because the route would depend on order.
+- **A Connection's own hostname is always direct.** The browser signs in there before the
+  Connection works, so a wildcard such as `*.acme.example` must not send it into the tunnel.
 - **No direct fallback for internal names.** A name that matches goes only through its
   Connection, whether that Connection is on or not. If it is off or down, the request fails
   instead of leaving over the internet.

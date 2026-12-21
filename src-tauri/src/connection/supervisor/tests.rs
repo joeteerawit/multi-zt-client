@@ -205,9 +205,13 @@ fn a_sign_in_times_out() {
     let (handle, events) = case.start(case.sign_in_mode(Duration::from_secs(2)));
 
     assert!(events.wait_for(&Event::Stopped, LONG), "{:?}", events.all());
-    assert!(events.all().contains(&Event::SignInFailed(
-        "The sign-in did not finish in time. Try again.".into()
-    )));
+    assert!(
+        events.all().contains(&Event::SignInFailed(
+            "The sign-in did not finish in time. Try again.".into()
+        )),
+        "{:?}",
+        events.all()
+    );
     handle.join();
 }
 

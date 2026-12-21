@@ -1,6 +1,8 @@
 //! The proxy auto-config (PAC) file: a pure function from the saved Organizations' claims to
 //! JavaScript that browsers run (ADR 0003).
 //!
+//! - A Connection's own hostname is always direct: the browser signs in there before the
+//!   Connection works.
 //! - A full name or IP address that a Connection claims goes through it. A full name beats
 //!   any wildcard, and a longer wildcard beats a shorter one.
 //! - `*.a.example` matches names that end in `.a.example`, at any depth, on label boundaries:
@@ -40,11 +42,13 @@ pub fn text(claims: &Claims) -> String {
     }
     // Longest first, so the first wildcard that matches is the most specific one.
     wildcards.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.0.cmp(b.0)));
+    let entrances = serde_json::to_string(&claims.entrances).expect("strings");
     let exact = serde_json::to_string(&exact).expect("strings");
     let wildcards = serde_json::to_string(&wildcards).expect("strings");
     format!(
         r#"// Multi ZT Client: names of your Connections go through them, everything else is direct.
 // The app writes this file; changes are lost.
+var ENTRANCES = {entrances};
 var EXACT = {exact};
 var WILDCARDS = {wildcards};
 
@@ -57,6 +61,11 @@ function FindProxyForURL(url, host) {{
     name = name.substring(0, name.length - 1);
   }}
   var i;
+  for (i = 0; i < ENTRANCES.length; i++) {{
+    if (ENTRANCES[i] === name) {{
+      return "DIRECT";
+    }}
+  }}
   for (i = 0; i < EXACT.length; i++) {{
     if (EXACT[i][0] === name) {{
       return EXACT[i][1];
@@ -173,6 +182,14 @@ mod tests {
 
     fn answers(hosts: &[&str]) -> Vec<String> {
         run(&text(&Claims::of(&acme())), hosts)
+    }
+
+    #[test]
+    fn a_connections_own_hostname_is_direct_even_under_a_wildcard() {
+        assert_eq!(
+            answers(&["connect-nonprod.acme.example", "other.acme.example"]),
+            ["DIRECT".to_string(), proxy(41001)]
+        );
     }
 
     #[test]
