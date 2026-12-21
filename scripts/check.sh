@@ -10,6 +10,8 @@ cd "$root"
 sh scripts/fetch-cloudflared.sh
 npm ci
 npm run build
+# The window tests: the React window against Tauri's IPC mocks, type-checked first.
+npm test
 cd src-tauri
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings

@@ -9,8 +9,16 @@ make check
 ```
 
 It runs `scripts/check.sh`, the same file CI runs: it fetches the pinned cloudflared, then
-`npm ci`, `npm run build`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and
-`cargo test`.
+`npm ci`, `npm run build`, `npm test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D
+warnings` and `cargo test`.
+
+`npm test` type-checks and runs the window tests (`src/**/*.test.tsx`, Vitest with jsdom, React
+Testing Library and user-event). They render the window and find things by role and label, as a
+person does; `src/test/backend.ts` answers the commands with Tauri's IPC mocks
+(`@tauri-apps/api/mocks`), records what the window sent and sends `view` events.
+`src/app/backend.contract.test.ts` reads `src/app/backend.ts` and the Rust command list and
+fails if a command or argument name is in one and not in the other. `npx vitest` runs them while
+you edit.
 
 The Rust tests run the supervisor and the Sessions against a fake cloudflared that writes the real
 one's output; no test signs in anywhere or opens a browser. The Automatic Proxy tests run a fake
