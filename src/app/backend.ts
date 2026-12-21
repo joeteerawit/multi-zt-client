@@ -5,12 +5,14 @@ import type { AutomaticProxy } from "../automaticProxy";
 import type { ConnectionDraft } from "../connection";
 import type { Organization, OrganizationDraft } from "../organization";
 import type { Service } from "../service";
+import type { Update } from "../update";
 
 /** What the window and the menu bar show, as the app sends it. */
 export interface View {
   organizations: Organization[];
   storageProblem: string | null;
   automaticProxy: AutomaticProxy;
+  update: Update;
 }
 
 export type Field =
@@ -92,6 +94,13 @@ export const backend = {
   settings: () => invoke<Settings>("get_settings"),
   setOpenAtLogin: (enabled: boolean) => invoke<void>("set_open_at_login", { enabled }),
   showLogs: () => invoke<void>("show_logs"),
+  setAutomaticUpdateCheck: (enabled: boolean) =>
+    invoke<void>("set_automatic_update_check", { enabled }),
+  checkForUpdates: () => invoke<void>("check_for_updates"),
+  /** Installs the downloaded update; if that worked, the app restarts as the new version. */
+  restartToUpdate: () => invoke<void>("restart_to_update"),
+  /** From the menu bar popover: the window shows the update before it is installed. */
+  reviewUpdate: () => invoke<void>("review_update"),
   showMainWindow: () => invoke<void>("show_main_window"),
   fitMenu: (height: number) => invoke<void>("fit_menu", { height }),
   reduceTransparency: () => invoke<boolean>("reduce_transparency"),

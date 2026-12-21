@@ -8,10 +8,15 @@ import { serviceCount } from "../service";
 /** Every Organization with its Connections and their switches. */
 export function Overview({
   organizations,
+  updateReady,
   onAdd,
+  onRestart,
 }: {
   organizations: Organization[];
+  /** An update is downloaded: the toolbar shows Restart to Update. */
+  updateReady: boolean;
   onAdd: () => void;
+  onRestart: () => void;
 }) {
   const total = organizations.reduce((n, o) => n + o.connections.length, 0);
   const on = organizations.reduce((n, o) => n + connectionsOn(o), 0);
@@ -21,6 +26,11 @@ export function Overview({
         title="Overview"
         subtitle={total > 0 ? `${on} of ${total} connections on` : undefined}
       >
+        {updateReady && (
+          <ToolGroup>
+            <ToolButton text="Restart to Update" onClick={onRestart} />
+          </ToolGroup>
+        )}
         <ToolGroup>
           <ToolButton label="Add organization" icon={<PlusIcon />} onClick={onAdd} />
         </ToolGroup>

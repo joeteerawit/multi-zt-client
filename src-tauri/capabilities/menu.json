@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "menu",
-  "description": "The menu bar popover: switches, open the window, quit.",
+  "description": "The menu bar popover: switches, open the window, Restart to Update, quit.",
   "windows": ["menu"],
   "permissions": [
     "core:event:allow-listen",
@@ -10,6 +10,7 @@
     "allow-set-connection-on",
     "allow-show-main-window",
     "allow-fit-menu",
+    "allow-review-update",
     "allow-reduce-transparency",
     "allow-quit"
   ]

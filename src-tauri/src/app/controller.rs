@@ -40,6 +40,7 @@ use crate::organization::{
 use crate::problem::{Field, Problem};
 use crate::service::forward::{self, Forward};
 use crate::service::{Service, kubernetes};
+use crate::update::{self, Updates};
 
 pub struct Config {
     pub data_dir: PathBuf,
@@ -55,6 +56,8 @@ pub struct Config {
     pub forward_timeout: Duration,
     /// How often expiry is checked. `None` leaves it to the caller.
     pub tick_interval: Option<Duration>,
+    /// Where updates come from, or why this copy does not update itself.
+    pub updates: update::Config,
 }
 
 impl Config {
@@ -74,6 +77,7 @@ impl Config {
             sign_in_timeout: SIGN_IN_TIMEOUT,
             forward_timeout: forward::CONNECT_TIMEOUT,
             tick_interval: Some(Duration::from_secs(15)),
+            updates: update::Config::blocked("Updates are not set up."),
         }
     }
 }
@@ -121,6 +125,7 @@ pub struct View {
     /// A problem with the saved file, explained.
     pub storage_problem: Option<String>,
     pub automatic_proxy: AutomaticProxyView,
+    pub update: update::Status,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -178,6 +183,7 @@ struct Shared {
     storage: Storage,
     notify: Notify,
     proxy: AutomaticProxy,
+    updates: Updates,
     inner: Mutex<Inner>,
 }
 
@@ -290,12 +296,21 @@ impl Controller {
         if let Some(watchdog) = &config.watchdog {
             watchdog.restore_proxy_on_exit(&config.networksetup.program, proxy.backup().path());
         }
+        let updates = {
+            let notify = notify.clone();
+            Updates::start(
+                &config.data_dir,
+                config.updates.clone(),
+                Arc::new(move || notify(Notice::Changed)),
+            )
+        };
         let controller = Controller {
             shared: Arc::new(Shared {
                 config,
                 storage,
                 notify,
                 proxy,
+                updates,
                 inner: Mutex::new(inner),
             }),
         };
@@ -414,6 +429,7 @@ impl Controller {
                 })
                 .collect(),
             storage_problem: inner.storage_problem.clone(),
+            update: self.shared.updates.status(),
         }
     }
 
@@ -854,10 +870,41 @@ impl Controller {
         })
     }
 
-    /// Quit: stops every Connection and puts the earlier Automatic Proxy back.
+    /// Quit: stops every Connection, puts the earlier Automatic Proxy back and ends the
+    /// watchdog helper, which then has nothing left to do.
     pub fn quit(&self) {
         self.stop_all();
         self.shared.proxy.shut_down();
+        if let Some(watchdog) = &self.shared.config.watchdog {
+            watchdog.finish();
+        }
+    }
+
+    /// The Settings switch for the automatic update check.
+    pub fn set_automatic_update_check(&self, enabled: bool) -> Result<(), Refusal> {
+        self.update(|_, shared, notices| {
+            shared.updates.set_automatic(enabled).map_err(|error| {
+                Refusal::message(format!("The setting was not saved: {error}."))
+            })?;
+            notices.changed();
+            Ok(())
+        })
+    }
+
+    /// Check Now, whether the automatic check is on or off.
+    pub fn check_for_updates(&self) -> Result<(), Refusal> {
+        self.shared.updates.check_now().map_err(Refusal::message)
+    }
+
+    /// Restart to Update, up to the restart: installs the downloaded update and, only if that
+    /// worked, quits (every Connection stops and the earlier Automatic Proxy comes back). The
+    /// caller then starts the new version. If the install fails, nothing else changes: the
+    /// Connections keep running and the refusal says why.
+    pub fn install_update_and_quit(&self) -> Result<(), Refusal> {
+        self.shared.updates.install().map_err(Refusal::message)?;
+        log::info!("update installed: stopping every connection before the restart");
+        self.quit();
+        Ok(())
     }
 
     /// Starts a sign-in through `connection_id`, or through the first Connection that was on.

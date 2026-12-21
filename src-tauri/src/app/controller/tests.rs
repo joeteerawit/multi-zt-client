@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::automatic_proxy::fake_networksetup::FakeNetworksetup;
 use crate::connection::fake_cloudflared::{Fixture, capture_log};
+use crate::update::fake::{Answer, Fake};
 
 const LONG: Duration = Duration::from_secs(15);
 
@@ -33,6 +34,10 @@ impl Case {
     }
 
     fn controller(&self) -> Controller {
+        self.controller_with(update::Config::blocked("Updates are not tested here."))
+    }
+
+    fn controller_with(&self, updates: update::Config) -> Controller {
         let mut config = Config::new(
             self.data_dir(),
             self.fixture.cloudflared.clone(),
@@ -50,6 +55,7 @@ impl Case {
         config.sign_in_timeout = LONG;
         config.forward_timeout = Duration::from_secs(2);
         config.tick_interval = None;
+        config.updates = updates;
         let notices = self.notices.clone();
         Controller::start(
             config,
@@ -848,4 +854,102 @@ fn pac_at(url: &str) -> String {
     stream.read_to_string(&mut answer).unwrap();
     assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
     answer
+}
+
+fn updates_from(fake: Arc<Fake>) -> update::Config {
+    let mut config = update::Config::new(Ok(fake));
+    config.timing.poll = Duration::from_millis(5);
+    config
+}
+
+/// Acme with Nonprod on, the Automatic Proxy set, and an update downloaded that installs
+/// with `install`.
+fn ready_to_update(case: &Case, install: Result<(), String>) -> (Controller, Arc<Fake>, String) {
+    let fake = Fake::answering(vec![Answer::Newer {
+        download: Ok(()),
+        install,
+    }]);
+    let controller = case.controller_with(updates_from(fake.clone()));
+    let id = add_and_sign_in(case, &controller, &["Nonprod"], "jwt");
+    controller.set_automatic_proxy(true).unwrap();
+    wait(&controller, "proxy set", |v| {
+        v.automatic_proxy.status.active
+    });
+    controller.check_for_updates().unwrap();
+    wait(&controller, "update ready", |v| {
+        v.update.activity == update::Activity::Ready
+    });
+    (controller, fake, id)
+}
+
+/// The fake cloudflared processes that ever started for an Organization and still run.
+fn running_cloudflared(case: &Case, organization_id: &str) -> Vec<i32> {
+    fs::read_to_string(case.home(organization_id).join("fake-started"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        // SAFETY: signal 0 only checks that the process exists.
+        .filter(|pid| unsafe { libc::kill(*pid, 0) } == 0)
+        .collect()
+}
+
+#[test]
+fn a_failed_install_keeps_the_connections_and_the_proxy() {
+    let case = Case::new();
+    let (controller, fake, id) = ready_to_update(&case, Err("the disk is full".into()));
+    let port = controller.view().organizations[0].connections[0].local_port;
+
+    let refusal = controller.install_update_and_quit().unwrap_err();
+
+    let message = refusal.message.unwrap();
+    assert!(message.contains("the disk is full"), "{message}");
+    assert!(message.contains("keeps running"), "{message}");
+    assert_eq!(fake.installs(), 1);
+    let view = controller.view();
+    assert_eq!(state(&view, 0), ConnectionState::On);
+    assert!(view.automatic_proxy.status.active);
+    assert_eq!(view.update.activity, update::Activity::Ready);
+    assert!(listening(port), "cloudflared still serves the local port");
+    assert_eq!(running_cloudflared(&case, &id).len(), 1);
+    assert!(
+        case.networksetup.auto("Wi-Fi").1,
+        "the Automatic Proxy stays"
+    );
+    controller.quit();
+}
+
+#[test]
+fn an_installed_update_stops_everything_before_the_restart() {
+    let case = Case::new();
+    let (controller, fake, id) = ready_to_update(&case, Ok(()));
+    let port = controller.view().organizations[0].connections[0].local_port;
+    let pac_port: u16 = controller
+        .shared
+        .proxy
+        .base_url()
+        .trim_start_matches("http://127.0.0.1:")
+        .trim_end_matches(automatic_proxy::server::PATH)
+        .parse()
+        .unwrap();
+
+    controller.install_update_and_quit().unwrap();
+
+    assert_eq!(fake.installs(), 1);
+    let view = controller.view();
+    assert_eq!(state(&view, 0), ConnectionState::Off);
+    assert!(
+        view.organizations[0].connections[0].on,
+        "the switch stays on, so the new version turns it back on"
+    );
+    assert!(!listening(port));
+    assert_eq!(running_cloudflared(&case, &id), Vec::<i32>::new());
+    assert!(
+        !case.networksetup.auto("Wi-Fi").1,
+        "the earlier setting is back"
+    );
+    assert!(!case.data_dir().join("previous-proxy.json").exists());
+    assert!(
+        TcpListener::bind(("127.0.0.1", pac_port)).is_ok(),
+        "the PAC port is free for the new version"
+    );
 }

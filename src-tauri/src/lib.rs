@@ -5,6 +5,7 @@ pub mod organization;
 pub mod problem;
 pub mod profile;
 pub mod service;
+pub mod update;
 
 use connection::watchdog;
 

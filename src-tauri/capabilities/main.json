@@ -29,6 +29,9 @@
     "allow-get-settings",
     "allow-set-open-at-login",
     "allow-show-logs",
+    "allow-set-automatic-update-check",
+    "allow-check-for-updates",
+    "allow-restart-to-update",
     "allow-reduce-transparency"
   ]
 }

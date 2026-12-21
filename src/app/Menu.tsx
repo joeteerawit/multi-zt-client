@@ -60,6 +60,11 @@ export function Menu() {
         })}
       </ul>
       <div className="popover-actions">
+        {view.update.ready && (
+          <button type="button" className="item" onClick={() => run(backend.reviewUpdate)}>
+            Restart to Update…
+          </button>
+        )}
         <button type="button" className="item" onClick={() => run(backend.showMainWindow)}>
           Open Multi ZT Client
         </button>

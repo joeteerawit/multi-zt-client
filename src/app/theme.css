@@ -840,3 +840,28 @@ textarea:focus-visible {
   background: var(--acc);
   color: #ffffff;
 }
+
+/* Updates */
+
+.update-row {
+  padding: 6px 0;
+}
+
+.update-status {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.release-notes {
+  margin: 0 10px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--grp);
+  box-shadow: inset 0 0 0 1px var(--sep);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -121,6 +121,25 @@ impl Watchdog {
     }
 }
 
+impl Watchdog {
+    /// Ends the helper and waits until it is gone. Called on quit, after every cloudflared
+    /// stopped and the Automatic Proxy was put back, so it has nothing left to do; a new start
+    /// after Restart to Update then never meets it. Should a cloudflared start after this, the
+    /// helper is started again for it.
+    pub fn finish(&self) {
+        let helper = self
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .helper
+            .take();
+        if let Some((mut child, input)) = helper {
+            drop(input);
+            let _ = child.wait();
+        }
+    }
+}
+
 impl Drop for Watchdog {
     fn drop(&mut self) {
         let state = self.state.get_mut().unwrap_or_else(PoisonError::into_inner);

@@ -7,6 +7,8 @@ pub mod menu_bar;
 pub mod storage;
 
 use std::ffi::OsString;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -16,9 +18,10 @@ use tauri_plugin_notification::NotificationExt;
 use crate::automatic_proxy::networksetup::Networksetup;
 use crate::connection::cloudflared::Cloudflared;
 use crate::connection::watchdog::Watchdog;
+use crate::update;
 use controller::{Config, Controller, Notice};
 
-const MAIN: &str = "main";
+pub const MAIN: &str = "main";
 
 pub fn run() {
     let app = tauri::Builder::default()
@@ -29,6 +32,8 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
+        // No window may call it: only the app's own commands use it.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             commands::get_view,
             commands::suggest_port,
@@ -52,6 +57,10 @@ pub fn run() {
             commands::get_settings,
             commands::set_open_at_login,
             commands::show_logs,
+            commands::set_automatic_update_check,
+            commands::check_for_updates,
+            commands::restart_to_update,
+            commands::review_update,
             commands::show_main_window,
             commands::fit_menu,
             commands::reduce_transparency,
@@ -127,6 +136,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         Networksetup::system(),
     );
     config.watchdog = watchdog;
+    config.updates = update::Config::new(update::plugin::source(app));
 
     let handle = app.clone();
     let notify = Arc::new(move |notice: Notice| match notice {
@@ -153,6 +163,27 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     menu_bar::create(app)?;
     Ok(())
+}
+
+/// The end of Restart to Update, once the new version is in place and every Connection has
+/// stopped: starts the new version and ends this one. The single-instance lock goes first, so
+/// the new process does not take this one for the running app and quit. It is started
+/// directly, not through LaunchServices, so it keeps this process's environment.
+pub fn relaunch(app: &AppHandle) {
+    tauri_plugin_single_instance::destroy(app);
+    let started = tauri::utils::platform::current_exe().and_then(|binary| {
+        log::info!("starting the new version: {}", binary.display());
+        Command::new(binary)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+    });
+    if let Err(error) = started {
+        log::error!("cannot start the new version, so it starts when the app is opened: {error}");
+    }
+    app.exit(0);
 }
 
 pub fn show_main(app: &AppHandle) {

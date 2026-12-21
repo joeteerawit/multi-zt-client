@@ -5,7 +5,7 @@ use std::fs;
 use std::io::{Read, Write};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 
@@ -339,6 +339,40 @@ pub fn show_logs(app: AppHandle) -> Answer<()> {
                 Err(refuse("The log folder did not open."))
             }
         })
+}
+
+/// The Settings switch for the automatic update check.
+#[tauri::command]
+pub async fn set_automatic_update_check(
+    controller: State<'_, Controller>,
+    enabled: bool,
+) -> Answer<()> {
+    let controller = controller.inner().clone();
+    blocking(move || controller.set_automatic_update_check(enabled)).await?
+}
+
+/// Check Now. The result shows in the View.
+#[tauri::command]
+pub fn check_for_updates(controller: State<'_, Controller>) -> Answer<()> {
+    controller.check_for_updates()
+}
+
+/// Restart to Update: installs the downloaded update; only if that worked, stops every
+/// Connection, puts the earlier Automatic Proxy back and starts the new version. If the
+/// install fails, the app keeps running as it was and the refusal says why.
+#[tauri::command]
+pub async fn restart_to_update(app: AppHandle, controller: State<'_, Controller>) -> Answer<()> {
+    let controller = controller.inner().clone();
+    blocking(move || controller.install_update_and_quit()).await??;
+    super::relaunch(&app);
+    Ok(())
+}
+
+/// Restart to Update in the menu bar popover: the window shows the new version's notes first.
+#[tauri::command]
+pub fn review_update(app: AppHandle) {
+    super::show_main(&app);
+    let _ = app.emit_to(super::MAIN, "review-update", ());
 }
 
 #[tauri::command]

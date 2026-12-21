@@ -4,12 +4,22 @@ import { useRun } from "./report";
 import { Toolbar } from "./Toolbar";
 import { Switch } from "../connection/Switch";
 import type { AutomaticProxy } from "../automaticProxy";
+import type { Update } from "../update";
+import { UpdateSettings } from "../update/UpdateSettings";
 
 /**
- * Settings: Open at Login, the Automatic Proxy, versions, and the logs. The app follows the
- * Mac's appearance.
+ * Settings: Open at Login, the Automatic Proxy, updates, versions, and the logs. The app
+ * follows the Mac's appearance.
  */
-export function Settings({ automaticProxy }: { automaticProxy: AutomaticProxy }) {
+export function Settings({
+  automaticProxy,
+  update,
+  onRestart,
+}: {
+  automaticProxy: AutomaticProxy;
+  update: Update;
+  onRestart: () => void;
+}) {
   const run = useRun();
   const [settings, setSettings] = useState<SettingsData | null>(null);
   useEffect(() => {
@@ -61,6 +71,7 @@ export function Settings({ automaticProxy }: { automaticProxy: AutomaticProxy })
           </p>
           {automaticProxy.problem && <p className="note problem">{automaticProxy.problem}</p>}
         </section>
+        <UpdateSettings update={update} version={settings?.appVersion} onRestart={onRestart} />
         <section aria-label="About">
           <div className="group-heading">
             <h2>About</h2>

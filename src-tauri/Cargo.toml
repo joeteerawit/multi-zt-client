@@ -22,6 +22,9 @@ tauri-plugin-autostart = "2.7"
 tauri-plugin-dialog = "2.9"
 tauri-plugin-notification = "2.8"
 tauri-plugin-single-instance = "2.5"
+# Only rustls: no system proxy, so an update never goes through a Connection. On macOS the
+# plugin always unpacks .tar.gz; its `zip` feature is for Windows.
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.23"
@@ -34,6 +37,8 @@ url = "2.5"
 uuid = { version = "1.29", features = ["v4"] }
 
 [dev-dependencies]
+# A mock app for the updater plugin, so its checks run against a local server.
+tauri = { version = "2.13", features = ["test"] }
 tempfile = "3.27"
 
 

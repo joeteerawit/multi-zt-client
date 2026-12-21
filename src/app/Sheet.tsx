@@ -39,7 +39,7 @@ export function Sheet({
     if (event.key !== "Tab" || !dialog.current) return;
     const focusable = Array.from(
       dialog.current.querySelectorAll<HTMLElement>(
-        "input:not(:disabled), textarea:not(:disabled), button:not(:disabled)",
+        'input:not(:disabled), textarea:not(:disabled), button:not(:disabled), [tabindex="0"]',
       ),
     );
     if (focusable.length === 0) return;

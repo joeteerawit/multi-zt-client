@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { useView, type View } from "./backend";
 import { ReportContext } from "./report";
 import { Settings } from "./Settings";
@@ -10,6 +11,7 @@ import { OrganizationSheet } from "../organization/OrganizationSheet";
 import { ConnectionSheet } from "../connection/ConnectionSheet";
 import { ServiceSheet } from "../service/ServiceSheet";
 import { AutomaticProxyQuestion } from "../automaticProxy/AutomaticProxyQuestion";
+import { UpdateSheet } from "../update/UpdateSheet";
 
 type Page = { kind: "overview" } | { kind: "organization"; id: string } | { kind: "settings" };
 
@@ -19,7 +21,8 @@ type SheetState =
   | { kind: "addConnection"; organizationId: string }
   | { kind: "editConnection"; organizationId: string; connectionId: string }
   | { kind: "addService"; connectionId: string }
-  | { kind: "editService"; connectionId: string; index: number; name: string };
+  | { kind: "editService"; connectionId: string; index: number; name: string }
+  | { kind: "update" };
 
 /** The main window: sidebar, toolbar, content, and the sheets over it. */
 export function App() {
@@ -30,6 +33,18 @@ export function App() {
   const showReport = useCallback((message: string) => setReport(message), []);
   // A proxy problem stays until it changes or the person dismisses it.
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const [moveDismissed, setMoveDismissed] = useState(false);
+  const reviewUpdate = useCallback(
+    () => setSheet((open) => open ?? { kind: "update" }),
+    [],
+  );
+  // Restart to Update in the menu bar popover opens the window with the update's notes.
+  useEffect(() => {
+    const stop = listen("review-update", reviewUpdate);
+    return () => {
+      stop.then((unlisten) => unlisten());
+    };
+  }, [reviewUpdate]);
 
   if (!view) return null;
   const organization =
@@ -67,13 +82,29 @@ export function App() {
               </button>
             </div>
           )}
+          {view.update.misplaced && view.update.blocked && !moveDismissed && (
+            <div className="report" role="status">
+              <span>{view.update.blocked}</span>
+              <button type="button" className="push" onClick={() => setMoveDismissed(true)}>
+                OK
+              </button>
+            </div>
+          )}
           {shown.kind === "overview" && (
             <Overview
               organizations={view.organizations}
+              updateReady={view.update.ready !== null}
               onAdd={() => setSheet({ kind: "addOrganization" })}
+              onRestart={reviewUpdate}
             />
           )}
-          {shown.kind === "settings" && <Settings automaticProxy={view.automaticProxy} />}
+          {shown.kind === "settings" && (
+            <Settings
+              automaticProxy={view.automaticProxy}
+              update={view.update}
+              onRestart={reviewUpdate}
+            />
+          )}
           {organization && (
             <OrganizationPage
               organization={organization}
@@ -171,6 +202,10 @@ function SheetHost({
       if (!found) return null;
       return <ServiceSheet connection={found} onClose={onClose} />;
     }
+    case "update":
+      // Gone if it was installed or replaced meanwhile.
+      if (!view.update.ready) return null;
+      return <UpdateSheet ready={view.update.ready} onClose={onClose} />;
     case "editService": {
       const found = findConnection(sheet.connectionId);
       // Changed meanwhile: nothing to edit.

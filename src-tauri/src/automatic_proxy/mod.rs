@@ -183,7 +183,8 @@ impl AutomaticProxy {
         self.shared.wake.notify_all();
     }
 
-    /// Quitting: waits for a change in progress, then puts the earlier setting back.
+    /// Quitting: waits for a change in progress, puts the earlier setting back, and stops the
+    /// PAC server, so a new start (after Restart to Update) gets the same port.
     pub fn shut_down(&self) {
         lock(&self.shared.state).stopping = true;
         self.shared.wake.notify_all();
@@ -192,6 +193,7 @@ impl AutomaticProxy {
             log::warn!("{message}");
         }
         lock(&self.shared.state).applied = None;
+        self.shared.server.stop();
     }
 }
 
