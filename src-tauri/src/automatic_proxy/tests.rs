@@ -470,3 +470,178 @@ fn the_watchdog_restores_after_the_app_is_killed() {
     });
     assert!(!case.fake.auto(LAN).1);
 }
+
+#[test]
+fn a_damaged_file_of_earlier_settings_is_kept_and_nothing_is_changed() {
+    let case = Case::new();
+    case.fake.set_auto(WIFI, THEIRS, false);
+    let path = backup_path(case.data.path());
+    fs::write(&path, "{ not json").unwrap();
+
+    let refused = case.apply();
+
+    let Err(NotSet::Failed(message)) = refused else {
+        panic!("{refused:?}")
+    };
+    let start = format!(
+        "The earlier proxy settings in {} cannot be read",
+        path.display()
+    );
+    assert!(message.starts_with(&start), "{message}");
+    assert!(
+        message.ends_with("Check the Automatic Proxy in System Settings > Network."),
+        "{message}"
+    );
+    assert_eq!(case.fake.changes(), Vec::<String>::new());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "{ not json",
+        "kept for the person to check"
+    );
+}
+
+#[test]
+fn a_mac_without_an_enabled_network_service_is_told_so() {
+    let case = Case::new();
+    case.fake.services(&["*Thunderbolt Bridge"]);
+
+    assert_eq!(
+        case.apply(),
+        Err(NotSet::Failed(
+            "The Mac has no enabled network service.".into()
+        ))
+    );
+    assert!(case.saved().is_none());
+}
+
+#[test]
+fn settings_that_cannot_be_written_down_first_are_not_changed() {
+    let case = Case::new();
+    case.fake.set_auto(WIFI, THEIRS, false);
+    let read_only = |read_only: bool| {
+        let mode = if read_only { 0o500 } else { 0o700 };
+        fs::set_permissions(case.data.path(), fs::Permissions::from_mode(mode)).unwrap();
+    };
+
+    // Not even the lock file can be made.
+    read_only(true);
+    let first = case.apply();
+    read_only(false);
+    // The lock file is left from an earlier run; the settings still cannot be saved.
+    case.restore().unwrap();
+    read_only(true);
+    let second = case.apply();
+    read_only(false);
+
+    for (refused, start) in [
+        (first, "The earlier proxy settings cannot be read: "),
+        (
+            second,
+            "The current proxy settings could not be saved, so nothing was changed: ",
+        ),
+    ] {
+        let Err(NotSet::Failed(message)) = refused else {
+            panic!("{refused:?}")
+        };
+        assert!(message.starts_with(start), "{message}");
+    }
+    assert_eq!(case.fake.changes(), Vec::<String>::new());
+    assert_eq!(case.fake.auto(WIFI), (Some(THEIRS.into()), false));
+}
+
+#[test]
+fn a_service_removed_meanwhile_does_not_keep_the_file() {
+    let case = Case::new();
+    case.apply().unwrap();
+    // The person deleted the USB adapter's service in System Settings.
+    case.fake.services(&[WIFI, "*Thunderbolt Bridge"]);
+
+    assert_eq!(case.restore(), Ok(()));
+
+    assert!(!case.fake.auto(WIFI).1);
+    assert!(case.saved().is_none(), "nothing is left to restore");
+}
+
+#[test]
+fn a_new_port_that_cannot_be_set_everywhere_keeps_every_service_to_restore() {
+    let case = Case::new();
+    case.apply().unwrap();
+    case.fake.fail(WIFI);
+    let newer = "http://127.0.0.1:45999/proxy.pac?v=2";
+
+    let refused = previous::update(&case.fake.networksetup(), &case.backup(), newer);
+
+    let message = refused.expect_err("Wi-Fi fails");
+    assert!(
+        message.contains("The parameters were not valid."),
+        "{message}"
+    );
+    assert_eq!(case.fake.auto(LAN), (Some(newer.into()), true));
+    let services: Vec<String> = case
+        .saved()
+        .unwrap()
+        .services
+        .into_iter()
+        .map(|previous| previous.service)
+        .collect();
+    assert_eq!(services, [WIFI, LAN]);
+}
+
+#[test]
+fn a_new_port_with_nothing_set_changes_nothing() {
+    let case = Case::new();
+
+    let set = previous::update(
+        &case.fake.networksetup(),
+        &case.backup(),
+        "http://127.0.0.1:45999/proxy.pac?v=2",
+    );
+
+    assert_eq!(set, Ok(0));
+    assert_eq!(case.fake.changes(), Vec::<String>::new());
+}
+
+/// A `networksetup` that prints `output` to every question and exits with `code`.
+fn saying(dir: &Path, output: &str, code: i32) -> networksetup::Networksetup {
+    let program = dir.join(format!("networksetup-{code}-{}", output.len()));
+    fs::write(
+        &program,
+        format!("#!/bin/sh\nprintf '%s' '{output}'\nexit {code}\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    networksetup::Networksetup {
+        program,
+        timeout: Duration::from_secs(60),
+    }
+}
+
+#[test]
+fn output_networksetup_is_not_known_to_print_is_named_not_guessed() {
+    let dir = tempfile::tempdir().unwrap();
+    let changed = saying(dir.path(), "Proxies moved to System Settings.\n", 0);
+    let silent = saying(dir.path(), "", 0);
+    let failing = saying(dir.path(), "", 3);
+    let missing = networksetup::Networksetup {
+        program: dir.path().join("gone"),
+        timeout: Duration::from_secs(60),
+    };
+
+    let said = "networksetup said \"Proxies moved to System Settings.\"";
+    assert_eq!(changed.services(), Err(said.to_string()));
+    assert_eq!(changed.auto_proxy(WIFI), Err(said.to_string()));
+    assert_eq!(changed.other_proxies(WIFI), Err(said.to_string()));
+    assert_eq!(
+        silent.all_services(),
+        Err("networksetup said nothing".into())
+    );
+    assert_eq!(
+        failing.services(),
+        Err("networksetup ended with exit status: 3".into())
+    );
+    let not_started = missing.services().unwrap_err();
+    assert!(
+        not_started.starts_with("networksetup did not start: "),
+        "{not_started}"
+    );
+}

@@ -308,6 +308,39 @@ mod tests {
     }
 
     #[test]
+    fn refuses_what_is_not_an_http_request() {
+        let server = Server::start(None, PAC.into()).unwrap();
+        let host = format!("Host: 127.0.0.1:{}", server.port());
+
+        for request in [
+            format!("GET /proxy.pac\r\n{host}\r\n\r\n").into_bytes(),
+            format!("GET /proxy.pac SPDY/3\r\n{host}\r\n\r\n").into_bytes(),
+            format!("GET /proxy.pac  HTTP/1.1\r\n{host}\r\n\r\n").into_bytes(),
+            [
+                b"GET /proxy.pac\xff HTTP/1.1\r\n".as_slice(),
+                host.as_bytes(),
+                b"\r\n\r\n",
+            ]
+            .concat(),
+        ] {
+            let answer = ask(&server, &request);
+            assert_eq!(
+                status(&answer),
+                "HTTP/1.1 400 Bad Request",
+                "{}",
+                String::from_utf8_lossy(&request)
+            );
+            assert!(!answer.contains("FindProxyForURL"));
+        }
+        // A client that goes before the end of its request gets nothing, and the next is served.
+        drop(TcpStream::connect(local(server.port())).unwrap());
+        assert_eq!(
+            status(&get(&server, "/proxy.pac", &host["Host: ".len()..])),
+            "HTTP/1.1 200 OK"
+        );
+    }
+
+    #[test]
     fn refuses_an_oversized_request() {
         let server = Server::start(None, PAC.into()).unwrap();
         let huge = format!(
