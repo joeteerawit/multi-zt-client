@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Multi ZT Client",
-  "version": "0.1.0",
   "identifier": "io.github.joeteerawit.multi-zt-client",
   "build": {
     "beforeDevCommand": "npm run fetch-cloudflared && npm run dev",
@@ -82,7 +81,8 @@
       "resources/cloudflared": "cloudflared"
     },
     "macOS": {
-      "minimumSystemVersion": "15.0"
+      "minimumSystemVersion": "15.0",
+      "signingIdentity": "-"
     }
   }
 }
