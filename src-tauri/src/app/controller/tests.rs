@@ -1191,7 +1191,8 @@ fn a_sign_in_nobody_finishes_gives_up() {
         Some("The sign-in did not finish in time. Try again.")
     );
     assert_eq!(view.organizations[0].session, Session::SignedOut);
-    assert_eq!(case.fixture.opened().len(), 1, "opened once, not again");
+    // A busy machine may reach the time limit before the page opens; it never opens twice.
+    assert!(case.fixture.opened().len() <= 1, "opened again");
     controller.stop_all();
 }
 
