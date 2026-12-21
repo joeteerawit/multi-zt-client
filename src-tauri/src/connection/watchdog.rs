@@ -1,18 +1,29 @@
-//! Makes sure no cloudflared outlives the app, even after `kill -9`.
+//! Makes sure no cloudflared outlives the app, and no Automatic Proxy the app set stays behind,
+//! even after `kill -9`.
 //!
 //! macOS has no parent-death signal. So the app starts one helper, its own binary with
 //! `--watchdog`, and writes the pid of every cloudflared it starts and stops to the helper's
 //! stdin. However the app ends, the kernel closes that pipe; the helper reads end of file,
-//! terminates the cloudflared processes still listed, kills them after a short wait, and exits.
+//! terminates the cloudflared processes still listed, kills them after a short wait, then puts
+//! back the earlier Automatic Proxy if the app left its file of earlier settings (see
+//! `automatic_proxy::previous`), and exits.
+//!
+//! The helper runs with an empty environment, so the app tells it where that file is and which
+//! `networksetup` to run. It only acts at end of file, when the app is gone; a normal quit
+//! restores and deletes the file first, so the helper finds nothing to do. A lock on the file
+//! keeps it and a new app start from working on it at the same time.
 
 use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use crate::automatic_proxy::networksetup::{self, Networksetup};
+use crate::automatic_proxy::previous::{self, Backup};
 
 /// The argument that makes the app binary run as the helper.
 pub const ARG: &str = "--watchdog";
@@ -29,6 +40,8 @@ pub struct Watchdog {
 struct State {
     helper: Option<(Child, ChildStdin)>,
     pids: BTreeSet<u32>,
+    /// The lines that tell the helper how to restore the Automatic Proxy.
+    proxy: Vec<String>,
 }
 
 impl Watchdog {
@@ -40,8 +53,27 @@ impl Watchdog {
             state: Mutex::new(State {
                 helper: Some(helper),
                 pids: BTreeSet::new(),
+                proxy: Vec::new(),
             }),
         })
+    }
+
+    /// Tells the helper to restore the Automatic Proxy from `backup` with `networksetup`
+    /// once the app is gone.
+    pub fn restore_proxy_on_exit(&self, networksetup: &Path, backup: &Path) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.proxy = vec![
+            format!("networksetup {}\n", networksetup.display()),
+            format!("restore {}\n", backup.display()),
+        ];
+        let lines = state.proxy.concat();
+        let sent = state
+            .helper
+            .as_mut()
+            .is_some_and(|(_, input)| input.write_all(lines.as_bytes()).is_ok());
+        if !sent {
+            log::warn!("the watchdog helper did not get the proxy file");
+        }
     }
 
     /// Adds a cloudflared process to the list the helper ends when the app is gone.
@@ -81,6 +113,7 @@ impl Watchdog {
                 for pid in &state.pids {
                     let _ = writeln!(input, "+{pid}");
                 }
+                let _ = input.write_all(state.proxy.concat().as_bytes());
                 state.helper = Some((child, input));
             }
             Err(error) => log::error!("cannot start the watchdog helper: {error}"),
@@ -113,12 +146,23 @@ fn spawn(program: &PathBuf) -> io::Result<(Child, ChildStdin)> {
     Ok((child, input))
 }
 
-/// The helper's main loop: reads `+pid` and `-pid` lines until end of file, then ends the
-/// processes still listed.
+/// The helper's main loop: reads `+pid` and `-pid` lines, and `networksetup <path>` and
+/// `restore <path>`, until end of file. Then it ends the processes still listed and restores
+/// the Automatic Proxy.
 pub fn serve(input: impl BufRead, grace: Duration) {
     let mut pids = BTreeSet::new();
+    let mut networksetup = None;
+    let mut backup = None;
     for line in input.lines() {
         let Ok(line) = line else { break };
+        if let Some(path) = line.strip_prefix("networksetup ") {
+            networksetup = Some(PathBuf::from(path));
+            continue;
+        }
+        if let Some(path) = line.strip_prefix("restore ") {
+            backup = Some(PathBuf::from(path));
+            continue;
+        }
         let (add, number) = match line.split_at_checked(1) {
             Some(("+", number)) => (true, number),
             Some(("-", number)) => (false, number),
@@ -137,6 +181,13 @@ pub fn serve(input: impl BufRead, grace: Duration) {
         }
     }
     end(&pids, grace);
+    if let (Some(program), Some(backup)) = (networksetup, backup) {
+        let networksetup = Networksetup {
+            program,
+            timeout: networksetup::TIMEOUT,
+        };
+        let _ = previous::restore(&networksetup, &Backup::new(backup));
+    }
 }
 
 fn end(pids: &BTreeSet<i32>, grace: Duration) {

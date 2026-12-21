@@ -273,8 +273,10 @@ fn a_session_that_ends_while_on_stops_the_process() {
 
 #[test]
 fn a_port_in_use_is_found_before_the_start() {
-    let case = Case::new("port");
-    let _taken = TcpListener::bind(("127.0.0.1", case.port)).unwrap();
+    let mut case = Case::new("port");
+    // Bound first, so no other test can take the port in between.
+    let _taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    case.port = _taken.local_addr().unwrap().port();
     Fixture::sign_in_before(&case.home, HOST, 3600);
 
     let (handle, events) = case.start(Mode::Normal);

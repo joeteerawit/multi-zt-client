@@ -1,5 +1,8 @@
 //! Service: a destination the person uses through a Connection.
 
+pub mod forward;
+pub mod kubernetes;
+
 use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};

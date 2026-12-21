@@ -24,39 +24,55 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 
 use super::storage::{Loaded, Storage};
+use crate::automatic_proxy::networksetup::Networksetup;
+use crate::automatic_proxy::{self, AutomaticProxy, pac};
 use crate::connection::cloudflared::Cloudflared;
 use crate::connection::supervisor::{self, Event, Handle, Mode, Spec, Timing};
 use crate::connection::watchdog::Watchdog;
 use crate::connection::{AddressPattern, Connection, ConnectionDraft, ConnectionState, probe};
+use crate::organization::claims::Claims;
 use crate::organization::home::Home;
 use crate::organization::session::{SIGN_IN_TIMEOUT, SessionInfo, SignIn};
 use crate::organization::{
     Organization, OrganizationDraft, Session, check_connection, check_organization_name,
+    check_service,
 };
 use crate::problem::{Field, Problem};
-use crate::service::Service;
+use crate::service::forward::{self, Forward};
+use crate::service::{Service, kubernetes};
 
 pub struct Config {
     pub data_dir: PathBuf,
     pub cloudflared: Cloudflared,
-    /// `PATH` used to find `open` for the sign-in page.
+    /// `PATH` used to find `open` for the sign-in page and web apps.
     pub opener_path: OsString,
+    /// The tool that reads and sets the Mac's proxy settings. Tests use a fake.
+    pub networksetup: Networksetup,
     pub watchdog: Option<Arc<Watchdog>>,
     pub timing: Timing,
     pub sign_in_timeout: Duration,
+    /// How long a database connection may take to get through its Connection.
+    pub forward_timeout: Duration,
     /// How often expiry is checked. `None` leaves it to the caller.
     pub tick_interval: Option<Duration>,
 }
 
 impl Config {
-    pub fn new(data_dir: PathBuf, cloudflared: Cloudflared, opener_path: OsString) -> Config {
+    pub fn new(
+        data_dir: PathBuf,
+        cloudflared: Cloudflared,
+        opener_path: OsString,
+        networksetup: Networksetup,
+    ) -> Config {
         Config {
             data_dir,
             cloudflared,
             opener_path,
+            networksetup,
             watchdog: None,
             timing: Timing::default(),
             sign_in_timeout: SIGN_IN_TIMEOUT,
+            forward_timeout: forward::CONNECT_TIMEOUT,
             tick_interval: Some(Duration::from_secs(15)),
         }
     }
@@ -104,6 +120,16 @@ pub struct View {
     pub organizations: Vec<OrganizationView>,
     /// A problem with the saved file, explained.
     pub storage_problem: Option<String>,
+    pub automatic_proxy: AutomaticProxyView,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomaticProxyView {
+    #[serde(flatten)]
+    pub status: automatic_proxy::Status,
+    /// The person has not answered yet and a Connection is on: the window asks.
+    pub ask: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -131,6 +157,9 @@ pub struct ConnectionView {
     pub local_port: u16,
     pub address_patterns: Vec<AddressPattern>,
     pub services: Vec<Service>,
+    /// What is wrong with each Service, by index: a clash from an older saved file, or a
+    /// database's local port another app holds.
+    pub service_problems: Vec<Option<String>>,
     pub on: bool,
     pub state: ConnectionState,
     pub reason: Option<String>,
@@ -148,14 +177,20 @@ struct Shared {
     config: Config,
     storage: Storage,
     notify: Notify,
+    proxy: AutomaticProxy,
     inner: Mutex<Inner>,
 }
+
+/// A Connection's database local ports: open, or why not.
+type Forwards = Vec<(forward::Spec, Result<Forward, String>)>;
 
 #[derive(Default)]
 struct Inner {
     organizations: Vec<Organization>,
     sessions: HashMap<String, OrganizationRuntime>,
     connections: HashMap<String, ConnectionRuntime>,
+    /// The databases' local ports, by Connection id: open, or why not.
+    forwards: HashMap<String, Forwards>,
     storage_problem: Option<String>,
 }
 
@@ -243,11 +278,24 @@ impl Controller {
             }
         }
         let tick_interval = config.tick_interval;
+        let proxy = {
+            let notify = notify.clone();
+            AutomaticProxy::start(
+                &config.data_dir,
+                config.networksetup.clone(),
+                pac::text(&Claims::of(&inner.organizations)),
+                Arc::new(move || notify(Notice::Changed)),
+            )?
+        };
+        if let Some(watchdog) = &config.watchdog {
+            watchdog.restore_proxy_on_exit(&config.networksetup.program, proxy.backup().path());
+        }
         let controller = Controller {
             shared: Arc::new(Shared {
                 config,
                 storage,
                 notify,
+                proxy,
                 inner: Mutex::new(inner),
             }),
         };
@@ -287,12 +335,15 @@ impl Controller {
         Ok(controller)
     }
 
-    /// Runs `change` under the lock, then sends the notices it collected.
+    /// Runs `change` under the lock, brings the local ports and the Automatic Proxy in line
+    /// with the result, then sends the notices it collected.
     fn update<R>(&self, change: impl FnOnce(&mut Inner, &Arc<Shared>, &mut Notices) -> R) -> R {
         let mut notices = Notices::default();
         let result = {
             let mut inner = self.lock();
-            change(&mut inner, &self.shared, &mut notices)
+            let result = change(&mut inner, &self.shared, &mut notices);
+            reconcile(&mut inner, &self.shared, &mut notices);
+            result
         };
         for notice in notices.0 {
             (self.shared.notify)(notice);
@@ -309,7 +360,13 @@ impl Controller {
 
     pub fn view(&self) -> View {
         let inner = self.lock();
+        let claims = Claims::of(&inner.organizations);
+        let status = self.shared.proxy.status();
         View {
+            automatic_proxy: AutomaticProxyView {
+                ask: status.setting.is_none() && any_on(&inner),
+                status,
+            },
             organizations: inner
                 .organizations
                 .iter()
@@ -345,6 +402,7 @@ impl Controller {
                                     local_port: connection.local_port,
                                     address_patterns: connection.address_patterns.clone(),
                                     services: connection.services.clone(),
+                                    service_problems: service_problems(&inner, &claims, connection),
                                     on: connection.on,
                                     state: runtime.map(|r| r.state).unwrap_or_default(),
                                     reason: runtime.and_then(|r| r.reason.clone()),
@@ -499,12 +557,13 @@ impl Controller {
         })
     }
 
-    /// Saves an edited Connection. It restarts only if its hostname or port changed.
+    /// Saves an edited Connection. It restarts only if its hostname or port changed. Its
+    /// Services stay as they are saved: they are added, edited and removed one at a time.
     pub fn update_connection(
         &self,
         organization_id: &str,
         connection_id: &str,
-        draft: ConnectionDraft,
+        mut draft: ConnectionDraft,
     ) -> Result<(), Refusal> {
         self.update(|inner, shared, notices| {
             let organization = inner.organization(organization_id).ok_or_else(gone)?;
@@ -512,6 +571,7 @@ impl Controller {
                 .connection(connection_id)
                 .ok_or_else(gone)?
                 .clone();
+            draft.services = old.services.clone();
             let draft = check_connection(
                 &inner.organizations,
                 organization,
@@ -648,6 +708,156 @@ impl Controller {
             notices.changed();
             Ok(())
         })
+    }
+
+    /// Adds a Service to a Connection.
+    pub fn add_service(&self, connection_id: &str, service: Service) -> Result<(), Refusal> {
+        self.update(|inner, shared, notices| {
+            let service = check_service(&inner.organizations, connection_id, None, &service)?;
+            local_port_free(&service, None)?;
+            let connection = inner.connection_mut(connection_id).ok_or_else(gone)?;
+            connection.services.push(service);
+            if let Err(refusal) = save(inner, shared) {
+                inner
+                    .connection_mut(connection_id)
+                    .expect("listed")
+                    .services
+                    .pop();
+                return Err(refusal);
+            }
+            notices.changed();
+            Ok(())
+        })
+    }
+
+    /// Saves an edited Service. `index` and `name` say which one, so a Service that changed
+    /// meanwhile is not overwritten.
+    pub fn update_service(
+        &self,
+        connection_id: &str,
+        index: usize,
+        name: &str,
+        service: Service,
+    ) -> Result<(), Refusal> {
+        self.update(|inner, shared, notices| {
+            let old = service_at(inner, connection_id, index, name)?.2.clone();
+            let service =
+                check_service(&inner.organizations, connection_id, Some(index), &service)?;
+            local_port_free(&service, old.local_port())?;
+            let services = &mut inner
+                .connection_mut(connection_id)
+                .expect("listed")
+                .services;
+            services[index] = service;
+            if let Err(refusal) = save(inner, shared) {
+                inner
+                    .connection_mut(connection_id)
+                    .expect("listed")
+                    .services[index] = old;
+                return Err(refusal);
+            }
+            notices.changed();
+            Ok(())
+        })
+    }
+
+    pub fn remove_service(
+        &self,
+        connection_id: &str,
+        index: usize,
+        name: &str,
+    ) -> Result<(), Refusal> {
+        self.update(|inner, shared, notices| {
+            service_at(inner, connection_id, index, name)?;
+            let removed = inner
+                .connection_mut(connection_id)
+                .expect("listed")
+                .services
+                .remove(index);
+            if let Err(refusal) = save(inner, shared) {
+                inner
+                    .connection_mut(connection_id)
+                    .expect("listed")
+                    .services
+                    .insert(index, removed);
+                return Err(refusal);
+            }
+            notices.changed();
+            Ok(())
+        })
+    }
+
+    /// Opens a saved web app in the default browser, while its Connection is on. Only the
+    /// saved URL of a checked web app is ever opened; the window only says which Service.
+    pub fn open_service(
+        &self,
+        connection_id: &str,
+        index: usize,
+        name: &str,
+    ) -> Result<(), Refusal> {
+        let url = {
+            let inner = self.lock();
+            let (_, connection, service) = service_at(&inner, connection_id, index, name)?;
+            let url = service
+                .web_url()
+                .filter(|_| Claims::of(&inner.organizations).works(connection_id, index))
+                .ok_or_else(|| Refusal::message(format!("{name} cannot be opened.")))?
+                .to_string();
+            let on = inner
+                .connections
+                .get(connection_id)
+                .is_some_and(|runtime| runtime.state == ConnectionState::On);
+            if !on {
+                return Err(Refusal::message(format!(
+                    "Turn on {} to open {name}.",
+                    connection.name
+                )));
+            }
+            url
+        };
+        log::info!("opening a web app in the browser");
+        supervisor::open_in_browser(&url, &self.shared.config.opener_path)
+            .map_err(|error| Refusal::message(format!("The browser did not open: {error}.")))
+    }
+
+    /// What Copy puts on the clipboard: `127.0.0.1:<local port>` for a database, the kubectl
+    /// command for a Kubernetes cluster. It works whether the Connection is on or not.
+    pub fn copy_text(
+        &self,
+        connection_id: &str,
+        index: usize,
+        name: &str,
+    ) -> Result<String, Refusal> {
+        let inner = self.lock();
+        let (_, connection, service) = service_at(&inner, connection_id, index, name)?;
+        let cannot = || Refusal::message(format!("{name} cannot be copied."));
+        match service.check().map_err(|_| cannot())? {
+            Service::Database { .. } => Ok(format!(
+                "127.0.0.1:{}",
+                service.local_port().ok_or_else(cannot)?
+            )),
+            Service::KubernetesCluster { server, .. } => {
+                Ok(kubernetes::proxy_command(&server, connection.local_port))
+            }
+            Service::WebApp { .. } => Err(cannot()),
+        }
+    }
+
+    /// The person's answer to the first-time question, or the Settings switch.
+    pub fn set_automatic_proxy(&self, enabled: bool) -> Result<(), Refusal> {
+        self.update(|_, shared, notices| {
+            shared.proxy.set_setting(enabled).map_err(|error| {
+                Refusal::message(format!("The setting was not saved: {error}."))
+            })?;
+            notices.changed();
+            Ok(())
+        })
+    }
+
+    /// Quit: stops every Connection and puts the earlier Automatic Proxy back.
+    pub fn quit(&self) {
+        self.stop_all();
+        self.shared.proxy.shut_down();
     }
 
     /// Starts a sign-in through `connection_id`, or through the first Connection that was on.
@@ -843,6 +1053,160 @@ impl Inner {
     fn organization_mut(&mut self, id: &str) -> Option<&mut Organization> {
         self.organizations.iter_mut().find(|o| o.id == id)
     }
+
+    fn connection_mut(&mut self, id: &str) -> Option<&mut Connection> {
+        self.organizations
+            .iter_mut()
+            .find_map(|organization| organization.connection_mut(id))
+    }
+}
+
+/// The Service at `index` of a Connection, if it is still called `name`.
+fn service_at<'a>(
+    inner: &'a Inner,
+    connection_id: &str,
+    index: usize,
+    name: &str,
+) -> Result<(&'a Organization, &'a Connection, &'a Service), Refusal> {
+    inner
+        .organizations
+        .iter()
+        .find_map(|organization| {
+            let connection = organization.connection(connection_id)?;
+            let service = connection.services.get(index)?;
+            (service.name() == name).then_some((organization, connection, service))
+        })
+        .ok_or_else(gone)
+}
+
+/// A database's local port another program holds cannot be saved. `current` is the port it
+/// has now, which its own forward may hold.
+fn local_port_free(service: &Service, current: Option<u16>) -> Result<(), Refusal> {
+    match service.local_port() {
+        Some(port) if Some(port) != current && probe::port_in_use(port) => {
+            Err(Refusal::from(vec![Problem::new(
+                Field::LocalPort,
+                format!("Port {port} is in use by another app."),
+            )]))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Whether a Connection is on or on its way: then the Automatic Proxy is wanted.
+fn any_on(inner: &Inner) -> bool {
+    inner
+        .connections
+        .values()
+        .any(|runtime| runtime.runner.is_some())
+}
+
+/// Each Service's problem for the view: a clash from an older saved file first, then a local
+/// port that did not open.
+fn service_problems(
+    inner: &Inner,
+    claims: &Claims,
+    connection: &Connection,
+) -> Vec<Option<String>> {
+    let forwards = inner.forwards.get(&connection.id);
+    connection
+        .services
+        .iter()
+        .enumerate()
+        .map(|(index, service)| {
+            if let Some(problem) = claims.problem(&connection.id, index) {
+                return Some(problem.message.clone());
+            }
+            let port = service.local_port()?;
+            forwards?
+                .iter()
+                .find(|(spec, _)| spec.local_port == port)
+                .and_then(|(_, open)| open.as_ref().err().cloned())
+        })
+        .collect()
+}
+
+/// Opens the local port of every database whose Connection is on (or reconnecting) and closes
+/// the others, then tells the Automatic Proxy whether a Connection is on and what the PAC file
+/// says now. Runs after every change.
+fn reconcile(inner: &mut Inner, shared: &Shared, notices: &mut Notices) {
+    let claims = Claims::of(&inner.organizations);
+    let mut wanted: HashMap<String, Vec<forward::Spec>> = HashMap::new();
+    for organization in &inner.organizations {
+        for connection in &organization.connections {
+            let up = inner
+                .connections
+                .get(&connection.id)
+                .is_some_and(|runtime| {
+                    runtime.runner.is_some()
+                        && matches!(
+                            runtime.state,
+                            ConnectionState::On | ConnectionState::Reconnecting
+                        )
+                });
+            if !up {
+                continue;
+            }
+            let specs = connection
+                .services
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| claims.works(&connection.id, *index))
+                .filter_map(|(_, service)| match service.check().ok()? {
+                    Service::Database {
+                        name, host, port, ..
+                    } => Some(forward::Spec {
+                        label: format!("{}/{}: {name}", organization.name, connection.name),
+                        host,
+                        port: u16::try_from(port).ok()?,
+                        local_port: service.local_port()?,
+                        socks_port: connection.local_port,
+                    }),
+                    _ => None,
+                })
+                .collect();
+            wanted.insert(connection.id.clone(), specs);
+        }
+    }
+
+    let mut changed = false;
+    let mut kept: HashMap<String, Forwards> = HashMap::new();
+    for (connection_id, list) in std::mem::take(&mut inner.forwards) {
+        let specs = wanted.get(&connection_id);
+        for (spec, open) in list {
+            if specs.is_some_and(|specs| specs.contains(&spec)) {
+                kept.entry(connection_id.clone())
+                    .or_default()
+                    .push((spec, open));
+            } else {
+                changed = true;
+                if let Ok(forward) = open {
+                    forward.close();
+                }
+            }
+        }
+    }
+    for (connection_id, specs) in wanted {
+        for spec in specs {
+            let list = kept.entry(connection_id.clone()).or_default();
+            if list.iter().any(|(open, _)| *open == spec) {
+                continue;
+            }
+            changed = true;
+            let label = spec.label.clone();
+            let open = forward::open(spec.clone(), shared.config.forward_timeout);
+            if let Err(reason) = &open {
+                log::warn!("[{label}] {reason}");
+            }
+            list.push((spec, open));
+        }
+    }
+    inner.forwards = kept;
+    if changed {
+        notices.changed();
+    }
+
+    shared.proxy.want(any_on(inner), pac::text(&claims));
 }
 
 fn gone() -> Refusal {

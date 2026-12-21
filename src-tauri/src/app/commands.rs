@@ -2,7 +2,7 @@
 //! only in the window.
 
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -15,6 +15,7 @@ use crate::connection::cloudflared;
 use crate::organization::OrganizationDraft;
 use crate::problem::{Field, Problem};
 use crate::profile::Profile;
+use crate::service::Service;
 
 type Answer<T> = Result<T, Refusal>;
 
@@ -110,6 +111,101 @@ pub async fn set_connection_on(
 ) -> Answer<()> {
     let controller = controller.inner().clone();
     blocking(move || controller.set_connection_on(&connection_id, on)).await?
+}
+
+#[tauri::command]
+pub async fn add_service(
+    controller: State<'_, Controller>,
+    connection_id: String,
+    service: Service,
+) -> Answer<()> {
+    let controller = controller.inner().clone();
+    blocking(move || controller.add_service(&connection_id, service)).await?
+}
+
+/// `index` and `name` name the Service as the window saw it.
+#[tauri::command]
+pub async fn update_service(
+    controller: State<'_, Controller>,
+    connection_id: String,
+    index: usize,
+    name: String,
+    service: Service,
+) -> Answer<()> {
+    let controller = controller.inner().clone();
+    blocking(move || controller.update_service(&connection_id, index, &name, service)).await?
+}
+
+#[tauri::command]
+pub async fn remove_service(
+    controller: State<'_, Controller>,
+    connection_id: String,
+    index: usize,
+    name: String,
+) -> Answer<()> {
+    let controller = controller.inner().clone();
+    blocking(move || controller.remove_service(&connection_id, index, &name)).await?
+}
+
+/// Opens a saved web app. The window names the Service; the URL comes from the saved file.
+#[tauri::command]
+pub async fn open_service(
+    controller: State<'_, Controller>,
+    connection_id: String,
+    index: usize,
+    name: String,
+) -> Answer<()> {
+    let controller = controller.inner().clone();
+    blocking(move || controller.open_service(&connection_id, index, &name)).await?
+}
+
+/// Puts a Service's address, or its kubectl command, on the clipboard with `pbcopy`, which
+/// needs no permission.
+#[tauri::command]
+pub async fn copy_service(
+    controller: State<'_, Controller>,
+    connection_id: String,
+    index: usize,
+    name: String,
+) -> Answer<()> {
+    let controller = controller.inner().clone();
+    blocking(move || {
+        let text = controller.copy_text(&connection_id, index, &name)?;
+        copy_to_clipboard(&text).map_err(|error| refuse(format!("Could not copy: {error}.")))
+    })
+    .await?
+}
+
+fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
+    let mut child = std::process::Command::new("/usr/bin/pbcopy")
+        .env_clear()
+        // pbcopy reads its input in the locale's encoding.
+        .env("LANG", "en_US.UTF-8")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    let written = child
+        .stdin
+        .take()
+        .ok_or(std::io::ErrorKind::BrokenPipe)?
+        .write_all(text.as_bytes());
+    let status = child.wait()?;
+    written?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "pbcopy exited with {status}"
+        )))
+    }
+}
+
+/// The first-time question's answer, or the Settings switch.
+#[tauri::command]
+pub async fn set_automatic_proxy(controller: State<'_, Controller>, enabled: bool) -> Answer<()> {
+    let controller = controller.inner().clone();
+    blocking(move || controller.set_automatic_proxy(enabled)).await?
 }
 
 #[tauri::command]

@@ -92,8 +92,7 @@ impl Storage {
         }
     }
 
-    /// Writes a temporary file, flushes it to disk and renames it over the old one, so a
-    /// crash leaves either the old or the new file, never half of one.
+    /// Writes the file atomically, see [`write_private`].
     pub fn save(&self, organizations: &[Organization]) -> io::Result<()> {
         if self.blocked {
             return Err(io::Error::other(format!(
@@ -101,28 +100,39 @@ impl Storage {
                 self.path.display()
             )));
         }
-        let json = serde_json::to_vec_pretty(&Saved {
+        let mut json = serde_json::to_vec_pretty(&Saved {
             version: VERSION,
             organizations: organizations.to_vec(),
         })?;
-        let temporary = self.path.with_extension("json.tmp");
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&temporary)?;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        file.write_all(&json)?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temporary, &self.path)?;
-        if let Some(dir) = self.path.parent() {
-            File::open(dir)?.sync_all()?;
-        }
-        Ok(())
+        json.push(b'\n');
+        write_private(&self.path, &json)
     }
+}
+
+/// Writes `bytes` to a temporary file readable by the person only, flushes it to disk and
+/// renames it over `path`, so a crash leaves either the old or the new file, never half of
+/// one. The temporary file is `path` with `.tmp` added to its extension.
+pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let extension = match path.extension() {
+        Some(extension) => format!("{}.tmp", extension.to_string_lossy()),
+        None => "tmp".to_string(),
+    };
+    let temporary = path.with_extension(extension);
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&temporary)?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&temporary, path)?;
+    if let Some(dir) = path.parent() {
+        File::open(dir)?.sync_all()?;
+    }
+    Ok(())
 }
 
 fn parse(text: &str) -> Result<Vec<Organization>, String> {

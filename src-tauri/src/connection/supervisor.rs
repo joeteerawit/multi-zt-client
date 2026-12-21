@@ -653,8 +653,8 @@ pub fn link_is_for(link: &str, hostname: &str) -> bool {
 }
 
 /// Opens the link in the default browser with `open`, found through `path`. The link is one
-/// argument and is never logged.
-fn open_in_browser(link: &str, path: &OsStr) -> io::Result<()> {
+/// argument and is never logged. Also opens web apps.
+pub(crate) fn open_in_browser(link: &str, path: &OsStr) -> io::Result<()> {
     let status = Command::new("open")
         .arg(link)
         .env("PATH", path)

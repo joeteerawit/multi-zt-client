@@ -1,4 +1,5 @@
 pub mod app;
+pub mod automatic_proxy;
 pub mod connection;
 pub mod organization;
 pub mod problem;

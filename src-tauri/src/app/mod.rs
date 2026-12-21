@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
+use crate::automatic_proxy::networksetup::Networksetup;
 use crate::connection::cloudflared::Cloudflared;
 use crate::connection::watchdog::Watchdog;
 use controller::{Config, Controller, Notice};
@@ -38,6 +39,12 @@ pub fn run() {
             commands::update_connection,
             commands::remove_connection,
             commands::set_connection_on,
+            commands::add_service,
+            commands::update_service,
+            commands::remove_service,
+            commands::open_service,
+            commands::copy_service,
+            commands::set_automatic_proxy,
             commands::sign_in,
             commands::cancel_sign_in,
             commands::sign_out,
@@ -78,13 +85,14 @@ pub fn run() {
     app.run(move |app, event| match event {
         RunEvent::Reopen { .. } => show_main(app),
         // Quit and Disconnect All asks to exit; Cmd-Q and a quit from the Dock end the
-        // event loop directly. Either way every Connection stops before the app goes.
+        // event loop directly. Either way every Connection stops and the earlier Automatic
+        // Proxy comes back before the app goes.
         RunEvent::ExitRequested { .. } | RunEvent::Exit => {
             if !stopped.swap(true, Ordering::SeqCst)
                 && let Some(controller) = app.try_state::<Controller>()
             {
                 log::info!("quitting: stopping every connection");
-                controller.stop_all();
+                controller.quit();
             }
         }
         _ => {}
@@ -112,7 +120,12 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     };
     let opener_path =
         std::env::var_os("PATH").unwrap_or_else(|| OsString::from("/usr/bin:/bin:/usr/sbin:/sbin"));
-    let mut config = Config::new(paths.app_data_dir()?, cloudflared, opener_path);
+    let mut config = Config::new(
+        paths.app_data_dir()?,
+        cloudflared,
+        opener_path,
+        Networksetup::system(),
+    );
     config.watchdog = watchdog;
 
     let handle = app.clone();
