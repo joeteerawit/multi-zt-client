@@ -1,0 +1,20 @@
+# Accepted OSV findings for src-tauri/Cargo.lock.
+# zbus 5 and its zvariant / zbus_names crates come only from the Linux (D-Bus) code of
+# tauri-plugin-notification 2.8.1 and tauri-plugin-single-instance 2.5.5. The app is built
+# for macOS only: `cargo tree --target aarch64-apple-darwin -i zvariant` prints nothing, so
+# none of them is in the shipped app. No fixed version exists yet; look again by the date.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+ignoreUntil = 2027-03-31
+reason = "zvariant 5.15.1: only in the Linux build of tauri-plugin-notification and tauri-plugin-single-instance; the macOS app does not contain it; no fixed version"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+ignoreUntil = 2027-03-31
+reason = "zbus_names 4.3.5: only in the Linux build of tauri-plugin-notification and tauri-plugin-single-instance; the macOS app does not contain it; no fixed version"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+ignoreUntil = 2027-03-31
+reason = "zvariant_derive 5.15.1: only in the Linux build of tauri-plugin-notification and tauri-plugin-single-instance; the macOS app does not contain it; no fixed version"

@@ -1,0 +1,6 @@
+# Accepted Gitleaks findings, one fingerprint per line.
+# src-tauri/src/update/fixtures/test-key.pub is the public key of a throwaway minisign key
+# that only the update tests use; a public key is not a secret and the private key is not
+# in the repository. The file stays in git history, so it is accepted by its fingerprint.
+# Gitleaks has no expiry: review this list with each release.
+ee0e64891b69299ca46bbbb348a9e92f9f8b9d1c:src-tauri/src/update/fixtures/test-key.pub:generic-api-key:1
