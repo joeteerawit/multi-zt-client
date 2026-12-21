@@ -217,6 +217,8 @@ Closing the window keeps the Connections on. The menu bar has the same switches.
 
 - TCP only. No UDP and no ping.
 - A name of a Connection that is off does not go over the internet instead: the request fails.
+- For an address that starts with `http://`, a browser may first say that the site has no secure
+  connection. That is about the site, not the app: choose **Continue to site** if you trust it.
 - The app leaves the Automatic Proxy alone if the Mac already has another proxy, and says so. A Mac
   user who may not change network settings gets no browser support; the Connections still work.
 - The earlier Automatic Proxy comes back when the last Connection turns off and when the app quits,
