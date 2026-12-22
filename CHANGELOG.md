@@ -3,6 +3,14 @@
 What changed in each release of Multi ZT Client. `make release` copies the section of a version
 into its GitHub release and into the notes the app shows before it updates.
 
+## 0.1.2
+
+- An update that is larger than expected now stops downloading at once, instead of after it
+  has all arrived.
+- A local port you typed for a connection is no longer replaced by the suggested one.
+- Return now presses the main button in the Automatic Proxy and Restart to Update questions;
+  Remove questions still default to Cancel.
+
 ## 0.1.1
 
 - A small release to try automatic updates: Multi ZT Client 0.1.0 finds it, downloads it and
