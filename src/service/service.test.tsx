@@ -249,3 +249,61 @@ describe("Service rows", () => {
     );
   });
 });
+
+describe("Groups", () => {
+  const app = (name: string, group?: string): Service => ({
+    kind: "webApp",
+    name,
+    url: `https://${name.toLowerCase()}.internal.acme.example`,
+    ...(group ? { group } : {}),
+  });
+  const services = [app("Kite", "Infra"), app("Orders", "API"), orders, app("Grafana", "infra")];
+  const grouped = () =>
+    view({
+      organizations: [
+        organization({
+          connections: [
+            connection({ services, serviceProblems: services.map(() => null), on: true, state: "on" }),
+          ],
+        }),
+      ],
+    });
+
+  test("web apps are listed under their group, the rest first, and Open still opens the right one", async () => {
+    const fake = fakeApp(grouped());
+    const user = await openOrganization();
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Infra",
+      "API",
+    ]);
+    const names = screen.getAllByRole("button", { name: /^Edit (Kite|Orders|Grafana)/ });
+    expect(names.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Edit Orders database",
+      "Edit Kite",
+      "Edit Grafana",
+      "Edit Orders",
+    ]);
+    const infra = within(screen.getByRole("list", { name: "Infra" }));
+    await user.click(infra.getByRole("button", { name: "Open Grafana" }));
+    expect(fake.sent("open_service")).toEqual([
+      { connectionId: "c-nonprod", index: 3, name: "Grafana" },
+    ]);
+  });
+
+  test("Edit shows the group and sends the new one; an empty one is left out", async () => {
+    const fake = fakeApp(grouped());
+    const user = await openOrganization();
+    for (const typed of ["Tools", ""]) {
+      await user.click(screen.getByRole("button", { name: "Edit Kite" }));
+      const field = within(sheet("Edit Service")).getByLabelText("Group");
+      expect(field).toHaveProperty("value", "Infra");
+      await user.clear(field);
+      if (typed) await user.type(field, typed);
+      await user.click(within(sheet("Edit Service")).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+    expect(fake.sent("update_service").map((sent) => (sent as { service: Service }).service)).toEqual(
+      [app("Kite", "Tools"), app("Kite")],
+    );
+  });
+});

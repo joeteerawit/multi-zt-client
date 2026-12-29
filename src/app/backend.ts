@@ -24,6 +24,7 @@ export type Field =
   | "services"
   | "profile"
   | "serviceName"
+  | "serviceGroup"
   | "url"
   | "host"
   | "port";

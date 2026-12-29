@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { Organization } from ".";
 import { formatExpiry } from ".";
 import { backend } from "../app/backend";
@@ -6,6 +7,7 @@ import { ToolButton, ToolGroup, Toolbar } from "../app/Toolbar";
 import { PencilIcon, PlusIcon } from "../app/icons";
 import type { Connection } from "../connection";
 import { ConnectionControl, connectionStatus } from "../connection/ConnectionControl";
+import { serviceGroups } from "../service";
 import { ServiceRow } from "../service/ServiceRow";
 
 function subtitle(organization: Organization): string {
@@ -101,22 +103,32 @@ export function OrganizationPage({
                 </button>
                 <ConnectionControl organization={organization} connection={connection} />
               </div>
-              <ul className="group">
-                {connection.services.length === 0 && (
+              {connection.services.length === 0 && (
+                <ul className="group">
                   <li className="row">
                     <span className="secondary">No services</span>
                   </li>
-                )}
-                {connection.services.map((service, index) => (
-                  <ServiceRow
-                    // Names can repeat in a file from an earlier version.
-                    key={`${index}:${service.kind}:${service.name}`}
-                    connection={connection}
-                    index={index}
-                    onEdit={() => onEditService(connection, index)}
-                  />
-                ))}
-              </ul>
+                </ul>
+              )}
+              {serviceGroups(connection.services).map(({ name, indexes }) => (
+                <Fragment key={name ?? ""}>
+                  {name && <h3 className="service-group">{name}</h3>}
+                  <ul className="group" aria-label={name ?? undefined}>
+                    {indexes.map((index) => {
+                      const service = connection.services[index];
+                      return (
+                        <ServiceRow
+                          // Names can repeat in a file from an earlier version.
+                          key={`${index}:${service.kind}:${service.name}`}
+                          connection={connection}
+                          index={index}
+                          onEdit={() => onEditService(connection, index)}
+                        />
+                      );
+                    })}
+                  </ul>
+                </Fragment>
+              ))}
             </section>
           );
         })}

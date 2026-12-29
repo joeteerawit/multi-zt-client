@@ -29,7 +29,7 @@ _Avoid_: Domain, route, rule, host filter
 **Service**:
 A destination the person uses through a Connection, such as a web app, a database or a Kubernetes
 cluster. A database has a local port; the host of a web app or a cluster goes through its
-Connection.
+Connection. A web app can have a group, the heading it is listed under.
 _Avoid_: Resource, application, target, endpoint
 
 ### The Mac

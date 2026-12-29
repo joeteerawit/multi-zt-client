@@ -198,6 +198,7 @@ mod tests {
 
     fn web(name: &str, url: &str) -> Service {
         Service::WebApp {
+            group: None,
             name: name.into(),
             url: url.into(),
         }

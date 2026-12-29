@@ -292,6 +292,7 @@ mod tests {
             .push(AddressPattern("grafana internal".into()));
         draft.services = vec![
             Service::WebApp {
+                group: None,
                 name: "Grafana".into(),
                 url: "ftp://grafana.internal.acme.example".into(),
             },

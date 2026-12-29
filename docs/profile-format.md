@@ -21,7 +21,8 @@ person signs in after importing it.
           {
             "kind": "webApp",
             "name": "Grafana",
-            "url": "https://grafana-nonprod.internal.acme.example"
+            "url": "https://grafana-nonprod.internal.acme.example",
+            "group": "Infra"
           },
           {
             "kind": "database",
@@ -89,7 +90,7 @@ Each Service has a `kind` and a `name`, plus fields for its kind:
 
 | `kind` | Fields | Shown as |
 | --- | --- | --- |
-| `webApp` | `url` (`http` or `https`) | Opened in the browser. Its host goes through the Connection. |
+| `webApp` | `url` (`http` or `https`), optional `group` (at most 64 characters) | Opened in the browser. Its host goes through the Connection. Web apps with the same `group` are listed under one heading. Versions before 0.1.3 refuse a file with `group`. |
 | `database` | `host` (a name or an IPv4 or IPv6 address), `port`, `localPort` (1024 or higher) | `127.0.0.1:localPort`, which the app forwards to `host:port` through the Connection, for clients that cannot use a proxy. |
 | `kubernetesCluster` | `server` (`https`) | The Connection's proxy, `socks5://127.0.0.1:<localPort>`. Its host goes through the Connection. |
 

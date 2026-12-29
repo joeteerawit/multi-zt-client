@@ -12,7 +12,8 @@
           {
             "kind": "webApp",
             "name": "Grafana",
-            "url": "https://grafana-nonprod.internal.acme.example"
+            "url": "https://grafana-nonprod.internal.acme.example",
+            "group": "Infra"
           },
           {
             "kind": "database",

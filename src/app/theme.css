@@ -465,6 +465,17 @@ textarea:focus-visible {
   font-weight: 600;
 }
 
+.service-group {
+  margin: 10px 10px 4px;
+  font-size: var(--secondary);
+  font-weight: 600;
+  color: var(--mut);
+}
+
+.group-heading + .service-group {
+  margin-top: 0;
+}
+
 /* Overview rows */
 
 .connection-name {

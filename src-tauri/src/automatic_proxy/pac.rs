@@ -158,6 +158,7 @@ mod tests {
                             "*.db.internal.acme.example",
                         ],
                         vec![Service::WebApp {
+                            group: None,
                             name: "Wiki".into(),
                             url: "http://[fd00::7]:8080/".into(),
                         }],
@@ -172,6 +173,7 @@ mod tests {
                     42001,
                     &["*.globex.example"],
                     vec![Service::WebApp {
+                        group: None,
                         name: "Billing".into(),
                         url: "https://10.0.10.5/".into(),
                     }],
@@ -289,6 +291,7 @@ mod tests {
                 41009,
                 &hostile,
                 vec![Service::WebApp {
+                    group: None,
                     name: "X".into(),
                     url: "https://ok.evil.example/\";alert(1);//".into(),
                 }],

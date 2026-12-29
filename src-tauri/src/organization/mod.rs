@@ -371,6 +371,7 @@ mod tests {
         connection.services = vec![
             // Acme Prod has this full name.
             Service::WebApp {
+                group: None,
                 name: "Grafana".into(),
                 url: "https://grafana.internal.acme.example".into(),
             },

@@ -15,6 +15,7 @@ pub enum Field {
     Profile,
     /// The fields of the Service sheet. A database's local port uses `LocalPort`.
     ServiceName,
+    ServiceGroup,
     Url,
     Host,
     Port,

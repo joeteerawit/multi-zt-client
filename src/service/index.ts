@@ -3,8 +3,8 @@
  * Kubernetes cluster.
  */
 export type Service =
-  /** Opened in the browser. Its host goes through the Connection. */
-  | { kind: "webApp"; name: string; url: string }
+  /** Opened in the browser. Its host goes through the Connection. `group` is its heading. */
+  | { kind: "webApp"; name: string; url: string; group?: string }
   /** Reached on `127.0.0.1:localPort`, which the app forwards through the Connection. */
   | { kind: "database"; name: string; host: string; port: number; localPort: number }
   /** Reached through the Connection's local proxy. Its host goes through the Connection. */
@@ -50,6 +50,23 @@ function hostOf(url: string): string {
   } catch {
     return url;
   }
+}
+
+/**
+ * The indexes of `services` under their groups, in the order the groups first appear.
+ * Services without a group come first. "infra" and "Infra" are one group.
+ */
+export function serviceGroups(services: Service[]): { name: string | null; indexes: number[] }[] {
+  const groups = new Map<string, { name: string | null; indexes: number[] }>([
+    ["", { name: null, indexes: [] }],
+  ]);
+  services.forEach((service, index) => {
+    const name = service.kind === "webApp" ? (service.group ?? "") : "";
+    const key = name.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { name, indexes: [] });
+    groups.get(key)?.indexes.push(index);
+  });
+  return [...groups.values()].filter((group) => group.indexes.length > 0);
 }
 
 export function serviceCount(count: number): string {

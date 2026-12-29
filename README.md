@@ -175,7 +175,8 @@ Proxy. Say yes, and then:
   `https://grafana.internal.acme.example` through the right Connection by its name. Nothing to type.
 - **Services** are listed under their Connection. Add one with **+** in the Connection's heading:
   - a **web app**: **Open** shows it in your browser while the Connection is on. Its host goes through
-    the Connection without adding it to Addresses.
+    the Connection without adding it to Addresses. Give it a **Group**, such as Infra, App or API, to
+    list it under that heading.
   - a **database**: the app gives it a local port. **Copy** gives `127.0.0.1:15432`; point any client
     at it, for example `psql -h 127.0.0.1 -p 15432 -U you orders`. The user name and password stay
     in your client.

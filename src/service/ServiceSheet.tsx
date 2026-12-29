@@ -9,6 +9,7 @@ import { messages } from "../connection/ConnectionFields";
 interface ServiceForm {
   kind: ServiceKind | null;
   name: string;
+  group: string;
   url: string;
   host: string;
   port: string;
@@ -19,6 +20,7 @@ function formOf(service: Service | undefined): ServiceForm {
   const form: ServiceForm = {
     kind: service?.kind ?? null,
     name: service?.name ?? "",
+    group: "",
     url: "",
     host: "",
     port: "",
@@ -26,7 +28,7 @@ function formOf(service: Service | undefined): ServiceForm {
   };
   switch (service?.kind) {
     case "webApp":
-      return { ...form, url: service.url };
+      return { ...form, url: service.url, group: service.group ?? "" };
     case "kubernetesCluster":
       return { ...form, url: service.server };
     case "database":
@@ -48,8 +50,10 @@ function number(text: string): number {
 
 function serviceOf(form: ServiceForm, kind: ServiceKind): Service {
   switch (kind) {
-    case "webApp":
-      return { kind, name: form.name, url: form.url };
+    case "webApp": {
+      const app = { kind, name: form.name, url: form.url };
+      return form.group.trim() ? { ...app, group: form.group } : app;
+    }
     case "kubernetesCluster":
       return { kind, name: form.name, server: form.url };
     case "database":
@@ -215,7 +219,16 @@ export function ServiceSheet({
         <FormGroup
           heading={kindName(form.kind)}
           hint={HINTS[form.kind]}
-          problems={messages(problems, "serviceName", "url", "host", "port", "localPort", "services")}
+          problems={messages(
+            problems,
+            "serviceName",
+            "serviceGroup",
+            "url",
+            "host",
+            "port",
+            "localPort",
+            "services",
+          )}
         >
           <FieldRow
             id="service-name"
@@ -232,14 +245,24 @@ export function ServiceSheet({
             onChange={(name) => set({ name })}
           />
           {form.kind === "webApp" && (
-            <FieldRow
-              id="service-url"
-              label="Address"
-              value={form.url}
-              placeholder="https://grafana.internal.acme.example"
-              invalid={has("url")}
-              onChange={(url) => set({ url })}
-            />
+            <>
+              <FieldRow
+                id="service-url"
+                label="Address"
+                value={form.url}
+                placeholder="https://grafana.internal.acme.example"
+                invalid={has("url")}
+                onChange={(url) => set({ url })}
+              />
+              <FieldRow
+                id="service-group"
+                label="Group"
+                value={form.group}
+                placeholder="Infra (optional)"
+                invalid={has("serviceGroup")}
+                onChange={(group) => set({ group })}
+              />
+            </>
           )}
           {form.kind === "kubernetesCluster" && (
             <FieldRow

@@ -26,7 +26,13 @@ use crate::problem::{Field, Problem, check_name};
 )]
 pub enum Service {
     /// Opened in the browser. Its host goes through the Connection.
-    WebApp { name: String, url: String },
+    WebApp {
+        name: String,
+        url: String,
+        /// The heading it is listed under, such as Infra. Files from before 0.1.3 have none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<String>,
+    },
     /// Reached on `127.0.0.1:local_port`, which the app forwards to `host:port` through the
     /// Connection, for clients that cannot use a proxy.
     Database {
@@ -60,7 +66,7 @@ impl Service {
             .map_err(|problem| problems.push(problem))
             .unwrap_or_default();
         let checked = match self {
-            Service::WebApp { url, .. } => {
+            Service::WebApp { url, group, .. } => {
                 let url = url.trim();
                 if url.is_empty() {
                     problems.push(Problem::new(
@@ -73,9 +79,16 @@ impl Service {
                         format!("\"{url}\" is not an http or https address."),
                     ));
                 }
+                let group = group.as_deref().filter(|group| !group.trim().is_empty());
+                let group = group.and_then(|group| {
+                    check_name(Field::ServiceGroup, "group", group)
+                        .map_err(|problem| problems.push(problem))
+                        .ok()
+                });
                 Service::WebApp {
                     name,
                     url: url.to_string(),
+                    group,
                 }
             }
             Service::KubernetesCluster { server, .. } => {
@@ -220,10 +233,12 @@ mod tests {
     fn checks_the_fields_of_each_kind() {
         let good = [
             Service::WebApp {
+                group: None,
                 name: " Grafana ".into(),
                 url: "https://grafana.internal.acme.example".into(),
             },
             Service::WebApp {
+                group: None,
                 name: "Wiki".into(),
                 url: "http://10.0.10.5:8080/start".into(),
             },
@@ -240,6 +255,7 @@ mod tests {
         let bad: [(Service, Field); 13] = [
             (
                 Service::WebApp {
+                    group: None,
                     name: " ".into(),
                     url: "https://grafana.internal.acme.example".into(),
                 },
@@ -247,6 +263,7 @@ mod tests {
             ),
             (
                 Service::WebApp {
+                    group: None,
                     name: "Grafana".into(),
                     url: " ".into(),
                 },
@@ -262,6 +279,7 @@ mod tests {
             (database(" ", 5432, 15432), Field::Host),
             (
                 Service::WebApp {
+                    group: None,
                     name: "Grafana".into(),
                     url: "ftp://grafana.internal.acme.example".into(),
                 },
@@ -269,6 +287,7 @@ mod tests {
             ),
             (
                 Service::WebApp {
+                    group: None,
                     name: "Grafana".into(),
                     url: "https://user:pass@grafana.internal.acme.example".into(),
                 },
@@ -276,6 +295,7 @@ mod tests {
             ),
             (
                 Service::WebApp {
+                    group: None,
                     name: "Grafana".into(),
                     url: "https://grafana.internal.acme.example/\n$(touch x)".into(),
                 },
@@ -343,6 +363,7 @@ mod tests {
     #[test]
     fn the_routed_host_comes_from_the_address() {
         let web = Service::WebApp {
+            group: None,
             name: "Grafana".into(),
             url: "https://Grafana.Internal.Acme.Example/d/1".into(),
         };
@@ -359,5 +380,26 @@ mod tests {
             database("orders.internal.acme.example", 5432, 15432).routed_host(),
             None
         );
+    }
+
+    #[test]
+    fn a_web_app_group_is_optional_trimmed_and_one_short_line() {
+        let app = |group: Option<&str>| Service::WebApp {
+            name: "Grafana".into(),
+            url: "https://grafana.internal.acme.example".into(),
+            group: group.map(Into::into),
+        };
+        assert_eq!(app(Some(" Infra ")).check(), Ok(app(Some("Infra"))));
+        assert_eq!(app(Some("  ")).check(), Ok(app(None)));
+        for bad in ["a\nb".to_string(), "x".repeat(65)] {
+            let problems = app(Some(&bad)).check().unwrap_err();
+            assert_eq!(problems[0].field, Field::ServiceGroup);
+        }
+
+        // A file from before groups still reads, and one without a group is written as before.
+        let old =
+            r#"{"kind":"webApp","name":"Grafana","url":"https://grafana.internal.acme.example"}"#;
+        assert_eq!(serde_json::from_str::<Service>(old).unwrap(), app(None));
+        assert_eq!(serde_json::to_string(&app(None)).unwrap(), old);
     }
 }
