@@ -179,6 +179,14 @@ textarea:focus-visible {
   list-style: none;
 }
 
+/* A long list scrolls, so Settings stays in the window. The padding keeps focus rings whole. */
+.sidebar-organizations {
+  min-height: 0;
+  overflow-y: auto;
+  margin: -4px;
+  padding: 4px;
+}
+
 .sidebar-bottom {
   margin-top: auto;
 }
@@ -798,10 +806,13 @@ textarea:focus-visible {
   color: var(--mut);
 }
 
+/* About ten Connections, then it scrolls: the app refuses a popover higher than 900. */
 .popover-list {
   list-style: none;
   margin: 0;
   padding: 0;
+  max-height: 430px;
+  overflow-y: auto;
 }
 
 .popover-row {

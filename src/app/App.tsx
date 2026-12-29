@@ -246,7 +246,7 @@ function Sidebar({
       {view.organizations.length > 0 && (
         <>
           <h2 className="sidebar-heading">Organizations</h2>
-          <ul className="sidebar-list">
+          <ul className="sidebar-list sidebar-organizations">
             {view.organizations.map((organization) => (
               <li key={organization.id}>
                 <button

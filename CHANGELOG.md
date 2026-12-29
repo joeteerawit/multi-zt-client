@@ -3,6 +3,11 @@
 What changed in each release of Multi ZT Client. `make release` copies the section of a version
 into its GitHub release and into the notes the app shows before it updates.
 
+## 0.1.3
+
+- A long list of organizations scrolls in the sidebar, so Settings stays in reach, and a long
+  list of connections scrolls in the menu bar.
+
 ## 0.1.2
 
 - An update that is larger than expected now stops downloading at once, instead of after it
