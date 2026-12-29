@@ -97,6 +97,13 @@ Each Service has a `kind` and a `name`, plus fields for its kind:
 The host of a web app or a Kubernetes cluster counts as a full-name Address Pattern of its
 Connection, so it does not need to be listed in `addressPatterns` too.
 
+## Importing it again
+
+A Profile whose `organization.name` is already in the app replaces that Organization, after a
+confirmation (since 0.1.4). The Session stays. A Connection with the same name, or else the same
+hostname, keeps its switch and restarts only if its hostname or port changed. Connections that are
+not in the file are removed, new ones start switched off, and changes the person made are lost.
+
 ## Rules
 
 - Unknown fields are rejected, at every level. A typo fails the import instead of being ignored.

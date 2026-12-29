@@ -55,6 +55,8 @@ export interface Settings {
 
 export interface Imported {
   organization: OrganizationDraft | null;
+  /** The id of the Organization with the same name, which the Profile would replace. */
+  replaces: string | null;
   problems: Problem[];
 }
 
@@ -65,6 +67,8 @@ export const backend = {
     invoke<string>("add_organization", { organization }),
   renameOrganization: (organizationId: string, name: string) =>
     invoke<void>("rename_organization", { organizationId, name }),
+  replaceOrganization: (organizationId: string, organization: OrganizationDraft) =>
+    invoke<void>("replace_organization", { organizationId, organization }),
   removeOrganization: (organizationId: string) =>
     invoke<void>("remove_organization", { organizationId }),
   addConnection: (organizationId: string, connection: ConnectionDraft) =>

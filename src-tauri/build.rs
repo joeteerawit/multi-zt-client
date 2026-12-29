@@ -7,6 +7,7 @@ const COMMANDS: &[&str] = &[
     "suggest_port",
     "add_organization",
     "rename_organization",
+    "replace_organization",
     "remove_organization",
     "add_connection",
     "update_connection",

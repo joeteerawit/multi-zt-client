@@ -56,7 +56,7 @@ async function importWith(imported: Imported | null) {
 
 describe("Import a Profile", () => {
   test("fills in the sheet; the other connections and every service are kept", async () => {
-    const { app, user, dialog } = await importWith({ organization: profile, problems: [] });
+    const { app, user, dialog } = await importWith({ organization: profile, replaces: null, problems: [] });
     await waitFor(() =>
       expect(group("Organization", dialog).getByLabelText("Name")).toHaveProperty("value", "Globex"),
     );
@@ -83,6 +83,7 @@ describe("Import a Profile", () => {
   test("problems of the Profile show under their fields", async () => {
     const { dialog } = await importWith({
       organization: profile,
+      replaces: null,
       problems: [
         { field: "hostname", message: "connect.globex.example is already in Acme." },
         { field: "services", message: "Grafana: the address must be https." },
@@ -100,6 +101,7 @@ describe("Import a Profile", () => {
   test("a file that is not a Profile is explained, and the sheet stays as it was", async () => {
     const { dialog } = await importWith({
       organization: null,
+      replaces: null,
       problems: [{ field: "profile", message: "This file is not a profile: unknown field `tunnel`." }],
     });
     expect((await within(dialog).findByRole("alert")).textContent).toBe(
@@ -114,5 +116,28 @@ describe("Import a Profile", () => {
     expect(group("Organization", dialog).getByLabelText("Name")).toHaveProperty("value", "");
     expect(within(dialog).queryByRole("alert")).toBeNull();
     expect(app.changes().map((call) => call.command)).toEqual(["import_profile"]);
+  });
+
+  test("a Profile of an Organization that is here replaces it, once the person says so", async () => {
+    const { app, user } = await importWith({ organization: profile, replaces: "o-1", problems: [] });
+    const dialog = await waitFor(() => sheet("Update Globex?"));
+    expect(app.sent("replace_organization")).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Update" }));
+    expect(app.sent("replace_organization")).toEqual([
+      { organizationId: "o-1", organization: profile },
+    ]);
+    expect(app.sent("add_organization")).toEqual([]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("a replacement with a problem says why and cannot be saved", async () => {
+    await importWith({
+      organization: profile,
+      replaces: "o-1",
+      problems: [{ field: "localPort", message: "Port 42001 is used by Acme, Nonprod." }],
+    });
+    const dialog = await waitFor(() => sheet("Update Globex?"));
+    expect(within(dialog).getByRole("alert").textContent).toBe("Port 42001 is used by Acme, Nonprod.");
+    expect(within(dialog).getByRole("button", { name: "Update" })).toHaveProperty("disabled", true);
   });
 });

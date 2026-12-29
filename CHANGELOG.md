@@ -3,6 +3,11 @@
 What changed in each release of Multi ZT Client. `make release` copies the section of a version
 into its GitHub release and into the notes the app shows before it updates.
 
+## 0.1.4
+
+- Importing a profile file of an organization you already have updates it: its connections,
+  addresses and services become what the file says, and you stay signed in.
+
 ## 0.1.3
 
 - Web apps can have a group, such as Infra, App or API. Each connection lists its web apps under

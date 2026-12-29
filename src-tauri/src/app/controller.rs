@@ -450,13 +450,24 @@ impl Controller {
             .unwrap_or(41001)
     }
 
-    /// Checks a new Organization without saving it, for an imported Profile.
-    pub fn check_organization(&self, draft: &OrganizationDraft) -> Vec<Problem> {
+    /// Checks an imported Profile without saving it. Returns the id of the Organization with
+    /// its name, which it would replace, and its problems.
+    pub fn check_profile(&self, draft: &OrganizationDraft) -> (Option<String>, Vec<Problem>) {
         let inner = self.lock();
-        match draft.check(&inner.organizations) {
+        let name = draft.name.trim();
+        let same = inner
+            .organizations
+            .iter()
+            .find(|o| o.name.eq_ignore_ascii_case(name));
+        if let Some(old) = same {
+            let problems = check_replacement(&inner.organizations, old, draft).err();
+            return (Some(old.id.clone()), problems.unwrap_or_default());
+        }
+        let problems = match draft.check(&inner.organizations) {
             Ok(draft) => port_problems(draft.connections.first(), None),
             Err(problems) => problems,
-        }
+        };
+        (None, problems)
     }
 
     /// Adds an Organization with its first Connection switched on, and signs in.
@@ -509,6 +520,69 @@ impl Controller {
             notices.changed();
             Ok(())
         })
+    }
+
+    /// Makes an Organization what an imported Profile says and keeps its Session. A Connection
+    /// with the same name or hostname stays the same one, with its switch; it restarts only if
+    /// its hostname or port changed. The others are removed, and new ones start switched off.
+    pub fn replace_organization(&self, id: &str, draft: OrganizationDraft) -> Result<(), Refusal> {
+        let handles = self.update(|inner, shared, notices| {
+            let old = inner.organization(id).ok_or_else(gone)?.clone();
+            let draft = check_replacement(&inner.organizations, &old, &draft)?;
+            if old
+                .connections
+                .iter()
+                .any(|c| signing_in_through(inner, id, &c.id))
+            {
+                return Err(Refusal::message("Finish or cancel the sign-in first."));
+            }
+            let mut left = old.connections.clone();
+            let mut restart = Vec::new();
+            let mut connections = Vec::new();
+            for draft in draft.connections {
+                let index = left
+                    .iter()
+                    .position(|c| c.name.eq_ignore_ascii_case(&draft.name))
+                    .or_else(|| left.iter().position(|c| c.hostname == draft.hostname));
+                connections.push(match index.map(|index| left.remove(index)) {
+                    Some(old) => {
+                        if draft.hostname != old.hostname || draft.port() != old.local_port {
+                            restart.push(old.id.clone());
+                        }
+                        Connection::new(old.id, draft, old.on)
+                    }
+                    None => Connection::new(new_id(), draft, false),
+                });
+            }
+            *inner.organization_mut(id).expect("listed") = Organization {
+                id: old.id.clone(),
+                name: draft.name,
+                connections,
+            };
+            if let Err(refusal) = save(inner, shared) {
+                *inner.organization_mut(id).expect("listed") = old;
+                return Err(refusal);
+            }
+            let handles: Vec<Handle> = left
+                .iter()
+                .filter_map(|c| inner.connections.remove(&c.id))
+                .flat_map(|mut runtime| runtime.take_handles())
+                .collect();
+            for connection_id in restart {
+                let running = inner
+                    .connections
+                    .get(&connection_id)
+                    .is_some_and(|r| r.runner.is_some());
+                if running {
+                    start_runner(inner, shared, id, &connection_id, Mode::Normal);
+                }
+            }
+            log::info!("replaced organization {id} from a profile");
+            notices.changed();
+            Ok(handles)
+        })?;
+        join_all(handles);
+        Ok(())
     }
 
     /// Stops the Organization's Connections, forgets it and deletes its home with its tokens.
@@ -1283,6 +1357,34 @@ fn save(inner: &Inner, shared: &Shared) -> Result<(), Refusal> {
         log::error!("cannot save: {error}");
         Refusal::message(format!("Could not save: {error}."))
     })
+}
+
+/// Checks a Profile that replaces `old` against the other Organizations. A local port `old` has
+/// already may be in use: by its own cloudflared.
+fn check_replacement(
+    existing: &[Organization],
+    old: &Organization,
+    draft: &OrganizationDraft,
+) -> Result<OrganizationDraft, Vec<Problem>> {
+    let others: Vec<Organization> = existing
+        .iter()
+        .filter(|o| o.id != old.id)
+        .cloned()
+        .collect();
+    let draft = draft.check(&others)?;
+    let problems: Vec<Problem> = draft
+        .connections
+        .iter()
+        .flat_map(|new| {
+            let mine = old.connections.iter().any(|c| c.local_port == new.port());
+            port_problems(Some(new), mine.then_some(new.port()))
+        })
+        .collect();
+    if problems.is_empty() {
+        Ok(draft)
+    } else {
+        Err(problems)
+    }
 }
 
 /// A port taken by another program cannot be saved. `current` is the Connection's own port,

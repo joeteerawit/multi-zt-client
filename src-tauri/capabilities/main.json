@@ -11,6 +11,7 @@
     "allow-suggest-port",
     "allow-add-organization",
     "allow-rename-organization",
+    "allow-replace-organization",
     "allow-remove-organization",
     "allow-add-connection",
     "allow-update-connection",

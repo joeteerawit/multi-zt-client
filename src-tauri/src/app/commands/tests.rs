@@ -502,19 +502,23 @@ fn an_imported_profile_is_checked_like_typed_input() {
     assert_eq!(organization.connections[0].name, "Nonprod");
 
     // The sheet shows the clash with what is saved, under its field.
-    controller.add_organization(draft(&["Nonprod"])).unwrap();
+    let id = controller.add_organization(draft(&["Nonprod"])).unwrap();
     let taken = read_profile(
-        &file("taken.json", profile("acme", "Labs").as_bytes()),
+        &file("taken.json", profile("Globex", "Nonprod").as_bytes()),
         &controller,
     );
     assert!(taken.organization.is_some());
-    assert_eq!(
-        problems(&taken)
-            .into_iter()
-            .map(|(field, _)| field)
-            .collect::<Vec<_>>(),
-        ["organizationName"]
+    assert_eq!(taken.replaces, None);
+    let [(field, _)] = problems(&taken).try_into().unwrap();
+    assert_eq!(field, "addressPatterns");
+
+    // The name of a saved Organization means the file replaces it, whatever the case.
+    let newer = read_profile(
+        &file("newer.json", profile("acme", "Nonprod").as_bytes()),
+        &controller,
     );
+    assert_eq!(newer.replaces, Some(id));
+    assert_eq!(problems(&newer), []);
 
     let not_json = read_profile(&file("notes.json", b"{ not json"), &controller);
     assert!(not_json.organization.is_none());

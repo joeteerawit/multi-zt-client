@@ -64,6 +64,16 @@ pub async fn rename_organization(
 }
 
 #[tauri::command]
+pub async fn replace_organization(
+    controller: State<'_, Controller>,
+    organization_id: String,
+    organization: OrganizationDraft,
+) -> Answer<()> {
+    let controller = controller.inner().clone();
+    blocking(move || controller.replace_organization(&organization_id, organization)).await?
+}
+
+#[tauri::command]
 pub async fn remove_organization(
     controller: State<'_, Controller>,
     organization_id: String,
@@ -238,6 +248,8 @@ pub async fn sign_out(controller: State<'_, Controller>, organization_id: String
 #[derive(Serialize)]
 pub struct Imported {
     organization: Option<OrganizationDraft>,
+    /// The id of the Organization with the same name, which the Profile would replace.
+    replaces: Option<String>,
     problems: Vec<Problem>,
 }
 
@@ -270,6 +282,7 @@ pub async fn import_profile<R: Runtime>(
 fn not_a_profile(message: String) -> Imported {
     Imported {
         organization: None,
+        replaces: None,
         problems: vec![Problem::new(Field::Profile, message)],
     }
 }
@@ -287,9 +300,10 @@ fn read_profile(path: &Path, controller: &Controller) -> Imported {
     }
     match Profile::from_json(&text) {
         Ok(profile) => {
-            let problems = controller.check_organization(&profile.organization);
+            let (replaces, problems) = controller.check_profile(&profile.organization);
             Imported {
                 organization: Some(profile.organization),
+                replaces,
                 problems,
             }
         }

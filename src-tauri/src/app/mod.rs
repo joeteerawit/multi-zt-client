@@ -79,6 +79,7 @@ fn with_app<R: Runtime>(builder: Builder<R>) -> Builder<R> {
             commands::suggest_port,
             commands::add_organization,
             commands::rename_organization,
+            commands::replace_organization,
             commands::remove_organization,
             commands::add_connection,
             commands::update_connection,

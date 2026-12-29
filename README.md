@@ -160,6 +160,7 @@ Opening `https://connect-nonprod.acme.example` in a private browser window must 
 4. Click **Add and Sign In**. Your browser opens the organization's own login page. Sign in and click **Approve**.
 
 Administrators can hand out a [Profile file](docs/profile-format.md) instead. It fills in the form and never contains a secret.
+Import a newer file the same way to update an organization you already have; you stay signed in.
 
 ### 3. Turn it on and use it
 

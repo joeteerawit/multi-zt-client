@@ -1413,3 +1413,64 @@ fn sign_in_without_a_connection_named_goes_through_one_that_is_on() {
     assert_eq!(case.fixture.opened().len(), 2);
     controller.stop_all();
 }
+
+#[test]
+fn a_profile_with_the_same_name_replaces_the_organization_and_keeps_its_session() {
+    let case = Case::new();
+    let controller = case.controller();
+    let id = add_and_sign_in(&case, &controller, &["Nonprod", "Prod"], "jwt");
+    let before = controller.view().organizations[0].clone();
+    let home = case.home(&id);
+
+    // Nonprod gets a grouped web app, Prod is gone and Staging is new. The case may differ.
+    let mut profile = draft(&["Nonprod", "Staging"]);
+    profile.name = "ACME".into();
+    profile.connections[0].local_port = before.connections[0].local_port.into();
+    profile.connections[0].services = vec![Service::WebApp {
+        name: "Grafana".into(),
+        url: "https://grafana.acme.example".into(),
+        group: Some("Infra".into()),
+    }];
+    assert_eq!(
+        controller.check_profile(&profile),
+        (Some(id.clone()), vec![])
+    );
+    controller
+        .replace_organization(&id, profile.clone())
+        .unwrap();
+
+    let view = controller.view();
+    assert_eq!(view.organizations.len(), 1);
+    let after = &view.organizations[0];
+    assert_eq!((&after.id, after.name.as_str()), (&id, "ACME"));
+    assert_eq!(after.session, Session::Active);
+    let names: Vec<_> = after.connections.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["Nonprod", "Staging"]);
+    assert_eq!(after.connections[0].id, before.connections[0].id);
+    assert_eq!(
+        after.connections[0].services,
+        profile.connections[0].services
+    );
+    assert_eq!(state(&view, 0), ConnectionState::On);
+    assert!(!after.connections[1].on);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(Fixture::starts(&home), 1, "it did not restart");
+
+    // A new port restarts it, and it stays the same Connection.
+    profile.connections[0].local_port = u32::from(Fixture::port());
+    controller
+        .replace_organization(&id, profile.clone())
+        .unwrap();
+    wait(&controller, "restarted", |v| {
+        state(v, 0) == ConnectionState::On && Fixture::starts(&home) == 2
+    });
+
+    // An address of another Organization is still refused.
+    let mut other = draft(&["Elsewhere"]);
+    other.name = "Globex".into();
+    let globex = controller.add_organization(other.clone()).unwrap();
+    other.connections[0].address_patterns = profile.connections[0].address_patterns.clone();
+    let refusal = controller.replace_organization(&globex, other).unwrap_err();
+    assert_eq!(refusal.problems[0].field, Field::AddressPatterns);
+    controller.stop_all();
+}

@@ -142,7 +142,8 @@ or another app.
 States:
 
 - **Empty** _(not drawn)_: **Add and Sign In** is disabled until Name, Hostname and Local port are filled in.
-- **Imported** _(not drawn)_: the fields are filled from the Profile and stay editable.
+- **Imported** _(not drawn)_: the fields are filled from the Profile and stay editable. If an
+  Organization with its name is already here, a confirmation asks to update that one instead.
 - **Invalid** _(not drawn)_: an Address Pattern or port already used by another Connection (the
   message names it), a port another app uses, or a Profile that does not parse is explained under
   its field, and the sheet cannot be saved ([ADR 0003](adr/0003-proxy-auto-config.md)).
