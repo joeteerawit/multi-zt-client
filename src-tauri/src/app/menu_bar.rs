@@ -16,7 +16,7 @@ pub const WIDTH: f64 = 300.0;
 static HIDDEN_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    // The glyph of docs/design/Menu.html, black on transparent, so macOS tints it.
+    // The logo on a transparent background: macOS uses only its shape and tints it.
     let icon = Image::from_bytes(include_bytes!("../../icons/tray.png"))?;
     TrayIconBuilder::with_id("main")
         .icon_templated(icon)

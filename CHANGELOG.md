@@ -7,6 +7,7 @@ into its GitHub release and into the notes the app shows before it updates.
 
 - Web apps can have a group, such as Infra, App or API. Each connection lists its web apps under
   their groups. A profile file can set the group too; earlier versions refuse such a file.
+- A new logo, in the Dock and in the menu bar.
 - A long list of organizations scrolls in the sidebar, so Settings stays in reach, and a long
   list of connections scrolls in the menu bar.
 
